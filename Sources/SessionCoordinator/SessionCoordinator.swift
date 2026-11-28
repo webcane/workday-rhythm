@@ -17,14 +17,15 @@ public final class SessionCoordinator {
     private let signalHandler: (SessionSignal) -> Void
 
     public var status: SessionStatus {
-        let snapshot = engine.snapshot
+        let snapshot = engine.snapshot(atElapsedSeconds: timeSource.snapshot().elapsedSeconds)
         return SessionStatus(
             stage: stage(for: snapshot.phase),
             focusNumber: snapshot.focusNumber,
             restNumber: snapshot.restNumber,
             pauseCount: snapshot.pauseCount,
             remainingSeconds: snapshot.remainingSeconds,
-            dayEnd: snapshot.dayEnd
+            dayEnd: snapshot.dayEnd,
+            intervalDurationSeconds: snapshot.intervalDurationSeconds
         )
     }
 

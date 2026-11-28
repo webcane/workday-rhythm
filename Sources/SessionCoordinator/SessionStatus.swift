@@ -16,6 +16,7 @@ public struct SessionStatus: Equatable, Sendable {
     public let pauseCount: Int
     public let remainingSeconds: TimeInterval?
     public let dayEnd: Date?
+    public let intervalDurationSeconds: TimeInterval?
 
     public init(
         stage: SessionStage,
@@ -23,7 +24,8 @@ public struct SessionStatus: Equatable, Sendable {
         restNumber: Int?,
         pauseCount: Int,
         remainingSeconds: TimeInterval?,
-        dayEnd: Date?
+        dayEnd: Date?,
+        intervalDurationSeconds: TimeInterval? = nil
     ) {
         self.stage = stage
         self.focusNumber = focusNumber
@@ -31,5 +33,6 @@ public struct SessionStatus: Equatable, Sendable {
         self.pauseCount = pauseCount
         self.remainingSeconds = remainingSeconds
         self.dayEnd = dayEnd
+        self.intervalDurationSeconds = intervalDurationSeconds
     }
 }

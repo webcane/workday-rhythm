@@ -65,21 +65,28 @@ public struct TimerEngine: Sendable {
     public init() {}
 
     public var snapshot: TimerSessionSnapshot {
+        snapshot(atElapsedSeconds: referenceTime.elapsedSeconds)
+    }
+
+    /// Читает остаток по монотонным часам без обработки переходов.
+    public func snapshot(atElapsedSeconds elapsedSeconds: TimeInterval) -> TimerSessionSnapshot {
+        let time = TimerTime(date: referenceTime.date, elapsedSeconds: elapsedSeconds)
         switch state {
         case .ready:
             return TimerSessionSnapshot(phase: .ready)
         case .focus(let interval):
-            return activeSnapshot(.focus, interval: interval)
+            return activeSnapshot(.focus, interval: interval, at: time)
         case .paused(let pause):
             return TimerSessionSnapshot(
                 phase: .paused,
                 focusNumber: pause.interval.number,
                 pauseCount: pause.number,
                 remainingSeconds: pause.interval.durationSeconds - pause.interval.consumedSeconds,
+                intervalDurationSeconds: pause.interval.durationSeconds,
                 dayEnd: pause.interval.context.dayEnd
             )
         case .rest(let interval):
-            return activeSnapshot(.rest, interval: interval)
+            return activeSnapshot(.rest, interval: interval, at: time)
         case .awaiting(let waiting):
             return TimerSessionSnapshot(
                 phase: .awaitingConfirmation,
@@ -305,14 +312,16 @@ public struct TimerEngine: Sendable {
 
     private func activeSnapshot(
         _ phase: TimerSessionPhase,
-        interval: ActiveInterval
+        interval: ActiveInterval,
+        at time: TimerTime
     ) -> TimerSessionSnapshot {
         TimerSessionSnapshot(
             phase: phase,
             focusNumber: interval.number,
             restNumber: phase == .rest ? interval.number : nil,
             pauseCount: interval.context.pauseCount,
-            remainingSeconds: interval.remaining(at: referenceTime),
+            remainingSeconds: interval.remaining(at: time),
+            intervalDurationSeconds: interval.durationSeconds,
             projectedIntervalEnd: interval.projectedEnd,
             dayEnd: interval.context.dayEnd
         )

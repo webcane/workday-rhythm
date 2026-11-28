@@ -132,6 +132,58 @@ final class SessionCoordinatorTests: XCTestCase {
         XCTAssertEqual(coordinator.status.remainingSeconds, 15 * 60)
     }
 
+    func testReadingFocusProgressUsesCurrentMonotonicTime() async {
+        let environment = makeEnvironment()
+        let coordinator = environment.coordinator()
+        coordinator.startDay()
+        environment.time.advance(minutes: 10)
+        environment.time.date = environment.time.date.addingTimeInterval(3_600)
+
+        let status = coordinator.status
+
+        XCTAssertEqual(status.stage, .focus)
+        XCTAssertEqual(status.intervalDurationSeconds, 2_400)
+        XCTAssertEqual(status.remainingSeconds, 1_800)
+    }
+
+    func testPausedFocusProgressStaysFrozenAndResumesFromRemainingTime() async {
+        let environment = makeEnvironment()
+        let coordinator = environment.coordinator()
+        coordinator.startDay()
+        environment.time.advance(minutes: 10)
+        coordinator.pause()
+        environment.time.advance(minutes: 15)
+
+        XCTAssertEqual(coordinator.status.stage, .paused)
+        XCTAssertEqual(coordinator.status.intervalDurationSeconds, 2_400)
+        XCTAssertEqual(coordinator.status.remainingSeconds, 1_800)
+
+        coordinator.resume()
+        XCTAssertEqual(coordinator.status.stage, .focus)
+        XCTAssertEqual(coordinator.status.remainingSeconds, 1_800)
+        environment.time.advance(minutes: 5)
+        XCTAssertEqual(coordinator.status.intervalDurationSeconds, 2_400)
+        XCTAssertEqual(coordinator.status.remainingSeconds, 1_500)
+    }
+
+    func testReadingLongRestProgressUsesItsIndividualDuration() async throws {
+        let environment = makeEnvironment()
+        let coordinator = environment.coordinator()
+        try coordinator.saveProgram(
+            .init(startMinutes: 540, dayHours: 8, focusMinutes: 40, restMinutes: 20,
+                longBreakMinutes: 60, longBreakAfter: 1))
+        coordinator.startDay()
+        environment.time.advance(minutes: 40)
+        try XCTUnwrap(environment.integration.boundaryHandler)()
+        environment.time.advance(minutes: 10)
+
+        let status = coordinator.status
+
+        XCTAssertEqual(status.stage, .rest)
+        XCTAssertEqual(status.intervalDurationSeconds, 3_600)
+        XCTAssertEqual(status.remainingSeconds, 3_000)
+    }
+
     func testExitDropsSessionButKeepsSettings() throws {
         let environment = makeEnvironment()
         let saved = try program(focusMinutes: 45)

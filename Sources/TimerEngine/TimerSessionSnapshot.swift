@@ -16,6 +16,7 @@ public struct TimerSessionSnapshot: Equatable, Sendable {
     public let restNumber: Int?
     public let pauseCount: Int
     public let remainingSeconds: TimeInterval?
+    public let intervalDurationSeconds: TimeInterval?
     public let projectedIntervalEnd: Date?
     public let dayEnd: Date?
 
@@ -25,6 +26,7 @@ public struct TimerSessionSnapshot: Equatable, Sendable {
         restNumber: Int? = nil,
         pauseCount: Int = 0,
         remainingSeconds: TimeInterval? = nil,
+        intervalDurationSeconds: TimeInterval? = nil,
         projectedIntervalEnd: Date? = nil,
         dayEnd: Date? = nil
     ) {
@@ -33,6 +35,7 @@ public struct TimerSessionSnapshot: Equatable, Sendable {
         self.restNumber = restNumber
         self.pauseCount = pauseCount
         self.remainingSeconds = remainingSeconds
+        self.intervalDurationSeconds = intervalDurationSeconds
         self.projectedIntervalEnd = projectedIntervalEnd
         self.dayEnd = dayEnd
     }
