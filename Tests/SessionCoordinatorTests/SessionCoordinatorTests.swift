@@ -170,7 +170,8 @@ final class SessionCoordinatorTests: XCTestCase {
         let environment = makeEnvironment()
         let coordinator = environment.coordinator()
         try coordinator.saveProgram(
-            .init(startMinutes: 540, dayHours: 8, focusMinutes: 40, restMinutes: 20,
+            .init(
+                startMinutes: 540, dayHours: 8, focusMinutes: 40, restMinutes: 20,
                 longBreakMinutes: 60, longBreakAfter: 1))
         coordinator.startDay()
         environment.time.advance(minutes: 40)
@@ -182,6 +183,62 @@ final class SessionCoordinatorTests: XCTestCase {
         XCTAssertEqual(status.stage, .rest)
         XCTAssertEqual(status.intervalDurationSeconds, 3_600)
         XCTAssertEqual(status.remainingSeconds, 3_000)
+    }
+
+    func testStatusUpdatesFollowBoundariesWakeAndDayEnd() throws {
+        let environment = makeEnvironment()
+        var signals: [SessionSignal] = []
+        var updates: [SessionStatus] = []
+        let coordinator = environment.coordinator { signals.append($0) }
+        coordinator.onStatusChange = { updates.append($0) }
+
+        coordinator.startDay()
+        environment.time.advance(minutes: 40)
+        try XCTUnwrap(environment.integration.boundaryHandler)()
+        XCTAssertEqual(updates.last?.remainingSeconds, 1_200)
+
+        environment.time.advance(minutes: 25)
+        environment.integration.emit(.wake)
+        environment.time.advance(minutes: 415)
+        try XCTUnwrap(environment.integration.boundaryHandler)()
+
+        XCTAssertEqual(updates.map(\.stage), [.focus, .rest, .awaitingConfirmation, .finished])
+        XCTAssertEqual(signals, [.focusCompleted(number: 1), .restCompleted(number: 1), .dayFinished])
+    }
+
+    func testStatusReadsAtExpiredBoundaryDoNotAdvanceOrSendSignals() throws {
+        let environment = makeEnvironment()
+        var signals: [SessionSignal] = []
+        var updates: [SessionStage] = []
+        let coordinator = environment.coordinator { signals.append($0) }
+        coordinator.onStatusChange = { updates.append($0.stage) }
+        coordinator.startDay()
+        environment.time.advance(minutes: 41)
+
+        XCTAssertEqual(coordinator.status.remainingSeconds, 0)
+        XCTAssertEqual(coordinator.status.stage, .focus)
+        XCTAssertTrue(signals.isEmpty)
+        XCTAssertEqual(updates, [.focus])
+
+        try XCTUnwrap(environment.integration.boundaryHandler)()
+        XCTAssertEqual(updates, [.focus, .rest])
+        XCTAssertEqual(signals, [.focusCompleted(number: 1)])
+    }
+
+    func testStatusUpdatesAfterPauseResumeSaveAndStop() throws {
+        let environment = makeEnvironment()
+        var updates: [SessionStatus] = []
+        let coordinator = environment.coordinator()
+        coordinator.onStatusChange = { updates.append($0) }
+        coordinator.startDay()
+        environment.time.advance(minutes: 10)
+        coordinator.pause()
+        coordinator.resume()
+        try coordinator.saveProgram(try program(focusMinutes: 50))
+        coordinator.stopSession()
+
+        XCTAssertEqual(updates.map(\.stage), [.focus, .paused, .focus, .focus, .ready])
+        XCTAssertEqual(updates.map(\.remainingSeconds), [2_400, 1_800, 1_800, 2_400, nil])
     }
 
     func testExitDropsSessionButKeepsSettings() throws {

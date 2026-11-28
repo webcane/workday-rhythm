@@ -31,13 +31,15 @@ public final class AppShell: NSObject, NSApplicationDelegate, NSMenuDelegate {
         } else {
             item.button?.title = "WR"
         }
-        item.button?.toolTip = "Workday Rhythm"
-
         let menu = NSMenu()
         menu.delegate = self
         item.menu = menu
         statusItem = item
         self.menu = menu
+        coordinator.onStatusChange = { [weak self] status in
+            self?.updateStatusItem(with: status)
+        }
+        updateStatusItem(with: coordinator.status)
         rebuildMenu()
     }
 
@@ -46,6 +48,7 @@ public final class AppShell: NSObject, NSApplicationDelegate, NSMenuDelegate {
     }
 
     public func applicationWillTerminate(_ notification: Notification) {
+        coordinator.onStatusChange = nil
         coordinator.stopSession()
         if let statusItem {
             NSStatusBar.system.removeStatusItem(statusItem)
@@ -83,6 +86,9 @@ public final class AppShell: NSObject, NSApplicationDelegate, NSMenuDelegate {
         settings.target = menuCommands
         let quit = menu.addItem(withTitle: "Выход", action: #selector(MenuCommands.quit), keyEquivalent: "q")
         quit.target = menuCommands
+    }
+
+    private func updateStatusItem(with status: SessionStatus) {
         statusItem?.button?.toolTip = statusDescription(for: status)
     }
 

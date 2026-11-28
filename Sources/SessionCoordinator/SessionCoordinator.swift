@@ -16,6 +16,9 @@ public final class SessionCoordinator {
     private let calendarProvider: () -> Calendar
     private let signalHandler: (SessionSignal) -> Void
 
+    /// Получает снимок после обработки события; чтение status само не отправляет уведомлений.
+    public var onStatusChange: ((SessionStatus) -> Void)?
+
     public var status: SessionStatus {
         let snapshot = engine.snapshot(atElapsedSeconds: timeSource.snapshot().elapsedSeconds)
         return SessionStatus(
@@ -93,28 +96,28 @@ public final class SessionCoordinator {
     public func startDay() {
         let time = currentTime()
         process(engine.start(program: settings.loadProgram(), at: time, calendar: calendarProvider()))
-        rescheduleBoundary()
+        finishUpdate()
     }
 
     public func pause() {
         process(engine.pause(at: currentTime(), calendar: calendarProvider()))
-        rescheduleBoundary()
+        finishUpdate()
     }
 
     public func resume() {
         process(engine.resume(at: currentTime(), calendar: calendarProvider()))
-        rescheduleBoundary()
+        finishUpdate()
     }
 
     public func continueAfterRest() {
         process(engine.continueAfterRest(at: currentTime(), calendar: calendarProvider()))
-        rescheduleBoundary()
+        finishUpdate()
     }
 
     public func saveProgram(_ program: DailyProgram) throws {
         try settings.saveProgram(program)
         process(engine.updateProgram(program, at: currentTime(), calendar: calendarProvider()))
-        rescheduleBoundary()
+        finishUpdate()
     }
 
     public func saveProgram(_ values: DailyProgramSettings) throws {
@@ -130,13 +133,14 @@ public final class SessionCoordinator {
         case .activity, .wake, .dayChanged:
             process(engine.advance(to: time, calendar: calendarProvider()))
         }
-        rescheduleBoundary()
+        finishUpdate()
     }
 
     public func stopSession() {
         integration.cancelScheduledBoundary()
         integration.stopObserving()
         engine.stop()
+        onStatusChange?(status)
     }
 
     private func currentTime() -> TimerTime {
@@ -146,7 +150,12 @@ public final class SessionCoordinator {
 
     private func timerFired() {
         process(engine.advance(to: currentTime(), calendar: calendarProvider()))
+        finishUpdate()
+    }
+
+    private func finishUpdate() {
         rescheduleBoundary()
+        onStatusChange?(status)
     }
 
     private func rescheduleBoundary() {
