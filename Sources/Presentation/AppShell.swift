@@ -9,6 +9,11 @@ public final class AppShell: NSObject, NSApplicationDelegate, NSMenuDelegate {
     private var statusItem: NSStatusItem?
     private var settingsWindow: NSWindow?
     private var menu: NSMenu?
+    private let timerArtwork = MenuBarTimerArtwork()
+    private lazy var timerRefresh = MenuBarTimerRefresh { [weak self] in
+        guard let self else { return }
+        self.updateStatusItem(with: self.coordinator.status)
+    }
     private lazy var menuCommands = MenuCommands(
         showSettings: { [weak self] in self?.showSettings() },
         quit: { NSApplication.shared.terminate(nil) },
@@ -24,13 +29,7 @@ public final class AppShell: NSObject, NSApplicationDelegate, NSMenuDelegate {
     }
 
     public func applicationDidFinishLaunching(_ notification: Notification) {
-        let item = NSStatusBar.system.statusItem(withLength: NSStatusItem.squareLength)
-        if let image = NSImage(systemSymbolName: "timer", accessibilityDescription: "Workday Rhythm") {
-            image.isTemplate = true
-            item.button?.image = image
-        } else {
-            item.button?.title = "WR"
-        }
+        let item = NSStatusBar.system.statusItem(withLength: NSStatusItem.variableLength)
         let menu = NSMenu()
         menu.delegate = self
         item.menu = menu
@@ -48,6 +47,7 @@ public final class AppShell: NSObject, NSApplicationDelegate, NSMenuDelegate {
     }
 
     public func applicationWillTerminate(_ notification: Notification) {
+        timerRefresh.stop()
         coordinator.onStatusChange = nil
         coordinator.stopSession()
         if let statusItem {
@@ -72,7 +72,8 @@ public final class AppShell: NSObject, NSApplicationDelegate, NSMenuDelegate {
         guard let menu else { return }
         let status = coordinator.status
         menu.removeAllItems()
-        menu.addItem(withTitle: statusDescription(for: status), action: nil, keyEquivalent: "").isEnabled = false
+        let description = MenuBarTimerDisplay(status: status).tooltip
+        menu.addItem(withTitle: description, action: nil, keyEquivalent: "").isEnabled = false
 
         if let command = command(for: status) {
             menu.addItem(.separator())
@@ -89,7 +90,14 @@ public final class AppShell: NSObject, NSApplicationDelegate, NSMenuDelegate {
     }
 
     private func updateStatusItem(with status: SessionStatus) {
-        statusItem?.button?.toolTip = statusDescription(for: status)
+        guard let button = statusItem?.button else { return }
+        let display = MenuBarTimerDisplay(status: status)
+        let image = timerArtwork.image(for: display)
+        button.image = image
+        button.title = image == nil ? ["WR", display.countdown].compactMap { $0 }.joined(separator: " ") : ""
+        button.toolTip = display.tooltip
+        button.setAccessibilityLabel(display.accessibilityLabel)
+        timerRefresh.update(for: status.stage)
     }
 
     private func command(for status: SessionStatus) -> (title: String, action: Selector)? {
@@ -104,17 +112,6 @@ public final class AppShell: NSObject, NSApplicationDelegate, NSMenuDelegate {
             ("Продолжить", #selector(MenuCommands.continueAfterRest))
         case .rest:
             nil
-        }
-    }
-
-    private func statusDescription(for status: SessionStatus) -> String {
-        switch status.stage {
-        case .ready: "Готов к началу дня"
-        case .focus: "Фокусирование №\(status.focusNumber ?? 1)"
-        case .paused: "Пауза в фокусировании №\(status.focusNumber ?? 1)"
-        case .rest: "Отдых №\(status.restNumber ?? 1)"
-        case .awaitingConfirmation: "Ожидается продолжение перед фокусированием №\(status.focusNumber ?? 1)"
-        case .finished: "Рабочий день завершён"
         }
     }
 
