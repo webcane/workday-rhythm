@@ -309,14 +309,14 @@ final class TimerEngineTests: XCTestCase {
         XCTAssertEqual(engine.snapshot.remainingSeconds, 10 * 60)
     }
 
-    func testShorterDayFinishesRestAndWaitingButNotCurrentFocus() throws {
+    func testShorterDayImmediatelyFinishesFocusRestAndWaiting() throws {
         let shorter = try program(dayHours: 6)
 
         var focus = TimerEngine()
         let focusStart = time(hour: 16)
         focus.start(program: try program(), at: focusStart, calendar: calendar)
-        XCTAssertEqual(focus.updateProgram(shorter, at: focusStart, calendar: calendar), [])
-        XCTAssertEqual(focus.snapshot.phase, .focus)
+        XCTAssertEqual(focus.updateProgram(shorter, at: focusStart, calendar: calendar), [.dayFinished])
+        XCTAssertEqual(focus.snapshot.phase, .finished)
         focus.advance(to: advanced(focusStart, minutes: 40), calendar: calendar)
         XCTAssertEqual(focus.snapshot.phase, .finished)
 
@@ -359,6 +359,97 @@ final class TimerEngineTests: XCTestCase {
         let midnight = TimerTime(date: date(day: 2, hour: 0), elapsedSeconds: 24 * 60 * 60)
         XCTAssertEqual(engine.advance(to: midnight, calendar: calendar), [.dayFinished])
         XCTAssertEqual(engine.snapshot.phase, .finished)
+    }
+
+    func testShortenedDayFinishesOnPauseAndCannotRestartToday() throws {
+        var engine = TimerEngine()
+        let start = time(hour: 12)
+        engine.start(program: try program(), at: start, calendar: calendar)
+        let now = advanced(start, minutes: 5)
+        XCTAssertEqual(
+            engine.updateProgram(
+                try program(startMinutes: 480, dayHours: 4), at: now, calendar: calendar), [.dayFinished])
+        XCTAssertNil(engine.snapshot.remainingSeconds)
+        XCTAssertEqual(engine.pause(at: now, calendar: calendar), [])
+        XCTAssertEqual(engine.snapshot.phase, .finished)
+        XCTAssertEqual(engine.pause(at: now, calendar: calendar), [])
+        XCTAssertEqual(engine.start(program: try program(), at: now, calendar: calendar), [])
+        XCTAssertEqual(engine.snapshot.phase, .finished)
+    }
+
+    func testShortenedDayFinishesAlreadyPausedSessionOnSave() throws {
+        var engine = TimerEngine()
+        let start = time(hour: 12)
+        engine.start(program: try program(), at: start, calendar: calendar)
+        engine.pause(at: advanced(start, minutes: 5), calendar: calendar)
+        let now = advanced(start, minutes: 10)
+        XCTAssertEqual(
+            engine.updateProgram(
+                try program(startMinutes: 480, dayHours: 4), at: now, calendar: calendar), [.dayFinished])
+        XCTAssertEqual(engine.snapshot.phase, .finished)
+        XCTAssertNil(engine.snapshot.remainingSeconds)
+        XCTAssertEqual(engine.resume(at: now, calendar: calendar), [])
+        XCTAssertEqual(engine.snapshot.phase, .finished)
+    }
+
+    func testConfirmationChecksFullDurationAtSecondPrecision() throws {
+        for offset in [-1, 0, 1] {
+            var engine = TimerEngine()
+            let start = time(hour: 16)
+            engine.start(program: try program(startMinutes: 600), at: start, calendar: calendar)
+            engine.advance(to: advanced(start, minutes: 60), calendar: calendar)
+            let confirmation = TimerTime(
+                date: date(hour: 17, minute: 20).addingTimeInterval(TimeInterval(offset)),
+                elapsedSeconds: TimeInterval(17 * 3600 + 20 * 60 + offset))
+            let effects = engine.continueAfterRest(at: confirmation, calendar: calendar)
+            XCTAssertEqual(engine.snapshot.phase, offset <= 0 ? .focus : .finished)
+            XCTAssertEqual(engine.snapshot.remainingSeconds, offset <= 0 ? 2400 : nil)
+            XCTAssertEqual(effects, offset <= 0 ? [] : [.dayFinished])
+        }
+    }
+
+    func testOrdinaryAndOverriddenRestMustFitToTheSecond() throws {
+        for restDuration in [20, 60] {
+            let overrides: [RestDurationOverride] =
+                restDuration == 20 ? [] : [.init(afterFocusNumber: 1, durationMinutes: restDuration)]
+            for offset in [-1, 0, 1] {
+                var engine = TimerEngine()
+                let start = TimerTime(
+                    date: date(hour: 16).addingTimeInterval(TimeInterval(offset)),
+                    elapsedSeconds: 0)
+                engine.start(program: try program(overrides: overrides), at: start, calendar: calendar)
+                let restStart = advanced(start, minutes: 40)
+                let effects = engine.advance(to: restStart, calendar: calendar)
+                if offset <= 0 {
+                    XCTAssertEqual(effects, [.focusCompleted(number: 1)])
+                    XCTAssertEqual(engine.snapshot.phase, .rest)
+                    XCTAssertEqual(engine.snapshot.remainingSeconds, TimeInterval(restDuration * 60))
+                    XCTAssertEqual(engine.advance(to: restStart, calendar: calendar), [])
+                } else {
+                    XCTAssertEqual(effects, [.focusCompleted(number: 1)])
+                    XCTAssertEqual(engine.snapshot.phase, restDuration == 20 ? .finished : .awaitingConfirmation)
+                    XCTAssertNil(engine.snapshot.remainingSeconds)
+                }
+            }
+        }
+    }
+
+    func testChangingDurationWhilePausedPreservesConsumedWorkAndEmitsOnce() throws {
+        for duration in [20, 30, 60] {
+            var engine = TimerEngine()
+            let start = time(hour: 9)
+            engine.start(program: try program(), at: start, calendar: calendar)
+            engine.pause(at: advanced(start, minutes: 30), calendar: calendar)
+            let update = advanced(start, minutes: 45)
+            let effects = engine.updateProgram(try program(focusMinutes: duration), at: update, calendar: calendar)
+            XCTAssertEqual(effects, duration <= 30 ? [.focusCompleted(number: 1)] : [])
+            XCTAssertEqual(engine.snapshot.phase, duration <= 30 ? .rest : .paused)
+            XCTAssertEqual(engine.snapshot.remainingSeconds, duration <= 30 ? 1200 : 1800)
+            XCTAssertEqual(engine.resume(at: update, calendar: calendar), [])
+            XCTAssertEqual(engine.resume(at: update, calendar: calendar), [])
+            XCTAssertEqual(engine.snapshot.phase, duration <= 30 ? .rest : .focus)
+            XCTAssertEqual(engine.snapshot.focusNumber, 1)
+        }
     }
 
     private func program(

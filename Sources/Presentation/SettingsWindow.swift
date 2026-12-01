@@ -3,17 +3,12 @@ import AppKit
 /// Окно удерживает ограничения независимо от перерасчёта minimum size hosting-представлением.
 @MainActor
 final class SettingsWindow: NSWindow, NSWindowDelegate {
-    private enum Metrics {
-        static let maximumHeightDivisor: CGFloat = 2
-    }
-
     static let preferredContentWidth: CGFloat = 720
 
     private var minimumFrameSize: NSSize?
     private var maximumFrameHeight: CGFloat?
 
     func updateSizeLimits(screenFrame: NSRect) {
-        let maximumHeight = floor(screenFrame.height / Metrics.maximumHeightDivisor)
         let minimumWidth = frameRect(
             forContentRect: NSRect(x: 0, y: 0, width: Self.preferredContentWidth, height: 0)
         ).width
@@ -25,15 +20,20 @@ final class SettingsWindow: NSWindow, NSWindowDelegate {
                 height: contentView?.fittingSize.height ?? 0
             )
         ).height
-        let minimum = NSSize(width: minimumWidth, height: min(preferredHeight, maximumHeight))
+        let minimum = NSSize(width: minimumWidth, height: ceil(preferredHeight))
         minimumFrameSize = minimum
-        maximumFrameHeight = maximumHeight
-        maxSize = NSSize(width: CGFloat.greatestFiniteMagnitude, height: maximumHeight)
+        maximumFrameHeight = minimum.height
+        maxSize = minimum
         minSize = minimum
         var target = frame
-        let height = min(max(preferredHeight, minimum.height), maximumHeight)
+        let height = minimum.height
         target.origin.y += target.height - height
         target.size.height = height
+        target.size.width = minimum.width
+        if screenFrame.width >= minimum.width && screenFrame.height >= minimum.height {
+            target.origin.x = min(max(target.minX, screenFrame.minX), screenFrame.maxX - minimum.width)
+            target.origin.y = min(max(target.minY, screenFrame.minY), screenFrame.maxY - minimum.height)
+        }
         setFrame(target, display: false)
     }
 
@@ -57,7 +57,7 @@ final class SettingsWindow: NSWindow, NSWindowDelegate {
     private func constrainedSize(_ proposed: NSSize) -> NSSize {
         guard let minimumFrameSize, let maximumFrameHeight else { return proposed }
         return NSSize(
-            width: max(proposed.width, minimumFrameSize.width),
+            width: minimumFrameSize.width,
             height: min(max(proposed.height, minimumFrameSize.height), maximumFrameHeight))
     }
 }

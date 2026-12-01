@@ -120,6 +120,53 @@ final class SessionCoordinatorTests: XCTestCase {
         XCTAssertEqual(coordinator.status.stage, .awaitingConfirmation)
     }
 
+    func testSaveAndBoundaryAtSameTimeInEitherOrder() throws {
+        for boundaryFirst in [false, true] {
+            let environment = makeEnvironment()
+            var signals: [SessionSignal] = []
+            let coordinator = environment.coordinator { signals.append($0) }
+            coordinator.startDay()
+            let boundary = try XCTUnwrap(environment.integration.boundaryHandler)
+            environment.time.advance(minutes: 40)
+
+            if boundaryFirst { boundary() }
+            try coordinator.saveProgram(try program(focusMinutes: 20))
+            if !boundaryFirst { boundary() }
+
+            XCTAssertEqual(coordinator.status.stage, .rest)
+            XCTAssertEqual(signals, [.focusCompleted(number: 1)])
+            XCTAssertEqual(environment.integration.boundaryDelay, 1200)
+        }
+    }
+
+    func testOverdueSaveAndRepeatedCommandsScheduleOnlyCurrentStage() throws {
+        let environment = makeEnvironment()
+        var signals: [SessionSignal] = []
+        let coordinator = environment.coordinator { signals.append($0) }
+        coordinator.startDay()
+        coordinator.startDay()
+        let overdue = try XCTUnwrap(environment.integration.boundaryHandler)
+        environment.time.advance(minutes: 45)
+        try coordinator.saveProgram(try program(focusMinutes: 20))
+        overdue()
+        XCTAssertEqual(coordinator.status.stage, .rest)
+        XCTAssertEqual(signals, [.focusCompleted(number: 1)])
+        XCTAssertEqual(environment.integration.boundaryDelay, 1200)
+
+        environment.time.advance(minutes: 20)
+        try XCTUnwrap(environment.integration.boundaryHandler)()
+        coordinator.continueAfterRest()
+        coordinator.continueAfterRest()
+        environment.time.advance(minutes: 5)
+        coordinator.pause()
+        environment.time.advance(minutes: 10)
+        coordinator.resume()
+        coordinator.resume()
+        XCTAssertEqual(coordinator.status.stage, .focus)
+        XCTAssertEqual(signals, [.focusCompleted(number: 1), .restCompleted(number: 1)])
+        XCTAssertEqual(environment.integration.boundaryDelay, 900)
+    }
+
     func testClockChangeKeepsRemainingDuration() {
         let environment = makeEnvironment()
         let coordinator = environment.coordinator()
@@ -257,6 +304,82 @@ final class SessionCoordinatorTests: XCTestCase {
         XCTAssertEqual(replacement.program, saved)
     }
 
+    func testSavingSettingsBeforeStartingDayStartsFullFocus() throws {
+        let environment = makeEnvironment()
+        let coordinator = environment.coordinator()
+        try coordinator.saveProgram(coordinator.programSettings)
+        coordinator.startDay()
+        XCTAssertEqual(coordinator.status.stage, .focus)
+        XCTAssertEqual(coordinator.status.remainingSeconds, 2400)
+        XCTAssertNotNil(environment.integration.boundaryHandler)
+    }
+
+    func testRejectedStartExplainsConfiguredHoursAndCurrentTime() throws {
+        let environment = makeEnvironment()
+        let coordinator = environment.coordinator()
+        environment.time.advance(minutes: 500)
+        let message = try XCTUnwrap(coordinator.startDay())
+        XCTAssertTrue(message.contains("09:00"))
+        XCTAssertTrue(message.contains("17:00"))
+        XCTAssertTrue(message.contains("17:20"))
+        XCTAssertTrue(message.contains("40 мин"))
+        XCTAssertEqual(coordinator.status.stage, .ready)
+        XCTAssertNil(environment.integration.boundaryHandler)
+    }
+
+    func testEditingFirstRestPreservesSecondSavedAssignment() throws {
+        let environment = makeEnvironment()
+        let coordinator = environment.coordinator()
+        let second = RestDurationOverride(afterFocusNumber: 7, durationMinutes: 30)
+        let original = try DailyProgram(
+            startMinutes: 540, dayHours: 10,
+            defaults: [.init(kind: .focus, durationMinutes: 40), .init(kind: .rest, durationMinutes: 20)],
+            restDurationOverrides: [.init(afterFocusNumber: 3, durationMinutes: 60), second])
+        try coordinator.saveProgram(original)
+        for restMinutes in [20, 15] {
+            try coordinator.saveProgram(
+                DailyProgramSettings(
+                    startMinutes: 540, dayHours: 10, focusMinutes: 40, restMinutes: restMinutes,
+                    longBreakMinutes: 90, longBreakAfter: 4))
+            XCTAssertEqual(
+                environment.settings.loadProgram().restDurationOverrides,
+                [.init(afterFocusNumber: 4, durationMinutes: 90), second])
+        }
+    }
+
+    func testInvalidSaveDuringFocusDoesNotChangeSessionStorageOrSignals() throws {
+        let environment = makeEnvironment()
+        var signals: [SessionSignal] = []
+        let coordinator = environment.coordinator { signals.append($0) }
+        coordinator.startDay()
+        environment.time.advance(minutes: 10)
+        let original = coordinator.status
+        let saved = environment.settings.loadProgram()
+        XCTAssertThrowsError(
+            try coordinator.saveProgram(
+                DailyProgramSettings(
+                    startMinutes: 540, dayHours: 8, focusMinutes: 0, restMinutes: 20,
+                    longBreakMinutes: 60, longBreakAfter: 4)))
+        XCTAssertEqual(coordinator.status, original)
+        XCTAssertEqual(environment.settings.loadProgram(), saved)
+        XCTAssertTrue(signals.isEmpty)
+    }
+
+    func testCallbackAfterStopCannotRestartSession() throws {
+        let environment = makeEnvironment()
+        var signals: [SessionSignal] = []
+        let coordinator = environment.coordinator { signals.append($0) }
+        coordinator.startDay()
+        let callback = try XCTUnwrap(environment.integration.boundaryHandler)
+        coordinator.stopSession()
+        environment.time.advance(minutes: 75)
+        callback()
+        XCTAssertEqual(coordinator.status.stage, .ready)
+        XCTAssertNil(coordinator.status.remainingSeconds)
+        XCTAssertNil(environment.integration.boundaryHandler)
+        XCTAssertTrue(signals.isEmpty)
+    }
+
     private func makeEnvironment() -> Environment {
         var calendar = Calendar(identifier: .gregorian)
         calendar.timeZone = TimeZone(secondsFromGMT: 0)!
@@ -334,6 +457,7 @@ private final class FakeTimeSource: SystemTimeProviding {
 private final class FakeMacIntegration: MacIntegrating {
     private var eventHandler: ((MacSystemEvent) -> Void)?
     var boundaryHandler: (() -> Void)?
+    var boundaryDelay: TimeInterval?
     var cancelCount = 0
 
     func startObserving(_ handler: @escaping (MacSystemEvent) -> Void) {
@@ -347,11 +471,13 @@ private final class FakeMacIntegration: MacIntegrating {
 
     func scheduleBoundary(after seconds: TimeInterval, handler: @escaping () -> Void) {
         boundaryHandler = handler
+        boundaryDelay = seconds
     }
 
     func cancelScheduledBoundary() {
         cancelCount += 1
         boundaryHandler = nil
+        boundaryDelay = nil
     }
 
     func emit(_ event: MacSystemEvent) {

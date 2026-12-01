@@ -23,11 +23,12 @@ struct DailyProgramView: View {
 
     var formContent: some View {
         VStack(spacing: 0) {
-            ScrollView { editorContent }
+            editorContent
             Divider()
             actionBar
         }
         .frame(maxWidth: .infinity, alignment: .leading)
+        .fixedSize(horizontal: false, vertical: true)
         .background(DesignTokens.Palette.surface)
     }
 

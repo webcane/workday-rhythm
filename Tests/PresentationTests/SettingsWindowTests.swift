@@ -14,7 +14,7 @@ final class SettingsWindowTests: XCTestCase {
         let window = makeSettingsWindow()
 
         XCTAssertTrue(window.contentView is NSHostingView<SettingsPreviewView>)
-        XCTAssertTrue(window.styleMask.contains(.resizable))
+        XCTAssertFalse(window.styleMask.contains(.resizable))
         XCTAssertEqual(window.contentMinSize.width, 720)
         XCTAssertGreaterThan(window.frame.height, 0)
         XCTAssertFalse(window.isReleasedWhenClosed)
@@ -24,16 +24,20 @@ final class SettingsWindowTests: XCTestCase {
         )
     }
     @MainActor
-    func testWindowHeightIncludingTitleBarIsLimitedToHalfOfScreen() {
+    func testWindowFitsSupportedAvailableScreenAreas() {
         _ = NSApplication.shared
         let window = makeSettingsWindow()
         // 3456 × 2234 физических пикселей при Retina 2x — 1728 × 1117 pt.
         for screenHeight: CGFloat in [1117, 900, 600] {
             window.updateSizeLimits(screenFrame: NSRect(x: 0, y: 0, width: 1728, height: screenHeight))
-            XCTAssertLessThanOrEqual(window.frame.height, floor(screenHeight / 2))
-            XCTAssertLessThanOrEqual(window.maxSize.height, floor(screenHeight / 2))
+            XCTAssertLessThanOrEqual(window.frame.height, screenHeight)
+            XCTAssertEqual(window.maxSize, window.minSize)
             XCTAssertLessThanOrEqual(window.minSize.height, window.maxSize.height)
         }
+        let minimumArea = NSRect(x: 100, y: 50, width: 800, height: 600)
+        window.updateSizeLimits(screenFrame: minimumArea)
+        XCTAssertTrue(minimumArea.contains(window.frame))
+        print("Settings window required available area: \(window.frame.size) pt")
     }
 
     @MainActor

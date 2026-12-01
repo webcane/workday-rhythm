@@ -17,7 +17,7 @@ public final class AppShell: NSObject, NSApplicationDelegate, NSMenuDelegate {
     private lazy var menuCommands = MenuCommands(
         showSettings: { [weak self] in self?.showSettings() },
         quit: { NSApplication.shared.terminate(nil) },
-        startDay: { [weak self] in self?.coordinator.startDay() },
+        startDay: { [weak self] in self?.startDay() },
         pause: { [weak self] in self?.coordinator.pause() },
         resume: { [weak self] in self?.coordinator.resume() },
         continueAfterRest: { [weak self] in self?.coordinator.continueAfterRest() }
@@ -31,6 +31,7 @@ public final class AppShell: NSObject, NSApplicationDelegate, NSMenuDelegate {
     public func applicationDidFinishLaunching(_ notification: Notification) {
         let item = NSStatusBar.system.statusItem(withLength: NSStatusItem.variableLength)
         let menu = NSMenu()
+        menu.autoenablesItems = false
         menu.delegate = self
         item.menu = menu
         statusItem = item
@@ -68,6 +69,21 @@ public final class AppShell: NSObject, NSApplicationDelegate, NSMenuDelegate {
         NSApplication.shared.activate(ignoringOtherApps: true)
     }
 
+    private func startDay() {
+        guard let message = coordinator.startDay() else { return }
+        let alert = NSAlert()
+        alert.alertStyle = .warning
+        alert.icon = NSImage(systemSymbolName: "hourglass.bottomhalf.filled", accessibilityDescription: "Время истекло")
+        alert.messageText = "Не удалось начать день"
+        alert.informativeText = message
+        alert.addButton(withTitle: "Открыть настройки")
+        alert.addButton(withTitle: "Закрыть")
+        NSApplication.shared.activate(ignoringOtherApps: true)
+        if alert.runModal() == .alertFirstButtonReturn {
+            showSettings()
+        }
+    }
+
     private func rebuildMenu() {
         guard let menu else { return }
         let status = coordinator.status
@@ -79,6 +95,11 @@ public final class AppShell: NSObject, NSApplicationDelegate, NSMenuDelegate {
             menu.addItem(.separator())
             let item = menu.addItem(withTitle: command.title, action: command.action, keyEquivalent: "")
             item.target = menuCommands
+            if status.stage == .finished, let dayEnd = status.dayEnd,
+                Calendar.autoupdatingCurrent.isDate(dayEnd, inSameDayAs: Date())
+            {
+                item.isEnabled = false
+            }
         }
 
         menu.addItem(.separator())
@@ -118,7 +139,7 @@ public final class AppShell: NSObject, NSApplicationDelegate, NSMenuDelegate {
     static func makeSettingsWindow(coordinator: SessionCoordinator) -> SettingsWindow {
         let window = SettingsWindow(
             contentRect: NSRect(x: 0, y: 0, width: SettingsWindow.preferredContentWidth, height: 0),
-            styleMask: [.titled, .closable, .miniaturizable, .resizable],
+            styleMask: [.titled, .closable, .miniaturizable],
             backing: .buffered,
             defer: false
         )

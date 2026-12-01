@@ -36,6 +36,7 @@ final class MenuCommands: NSObject {
     }
 
     @objc func startDay() {
+        print("[Меню] Выбрано: Начать день")
         startDayHandler()
     }
 

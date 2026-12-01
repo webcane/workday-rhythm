@@ -15,6 +15,7 @@ public final class SessionCoordinator {
     private let timeSource: any SystemTimeProviding
     private let calendarProvider: () -> Calendar
     private let signalHandler: (SessionSignal) -> Void
+    private let log: (String) -> Void
 
     /// Получает снимок после обработки события; чтение status само не отправляет уведомлений.
     public var onStatusChange: ((SessionStatus) -> Void)?
@@ -80,7 +81,8 @@ public final class SessionCoordinator {
         integration: any MacIntegrating,
         timeSource: any SystemTimeProviding = MacSystemTimeSource(),
         calendarProvider: @escaping () -> Calendar = { .autoupdatingCurrent },
-        signalHandler: @escaping (SessionSignal) -> Void = { _ in }
+        signalHandler: @escaping (SessionSignal) -> Void = { _ in },
+        log: @escaping (String) -> Void = { print($0) }
     ) {
         self.engine = TimerEngine()
         self.settings = settings
@@ -88,25 +90,54 @@ public final class SessionCoordinator {
         self.timeSource = timeSource
         self.calendarProvider = calendarProvider
         self.signalHandler = signalHandler
+        self.log = log
         integration.startObserving { [weak self] event in
             self?.handleSystemEvent(event)
         }
     }
 
-    public func startDay() {
+    @discardableResult
+    public func startDay() -> String? {
         let time = currentTime()
+        let previous = status.stage
         process(engine.start(program: settings.loadProgram(), at: time, calendar: calendarProvider()))
         finishUpdate()
+        log(
+            "[Таймер] Начать день: \(previous) → \(status.stage); время \(time.date); конец дня \(settings.loadProgram().endMinutes) мин от полуночи"
+        )
+        if status.stage != .focus {
+            let program = settings.loadProgram()
+            let formatter = DateFormatter()
+            formatter.calendar = calendarProvider()
+            formatter.timeZone = formatter.calendar.timeZone
+            formatter.dateFormat = "HH:mm"
+            func clock(_ minutes: Int) -> String {
+                String(format: "%02d:%02d", minutes / 60, minutes % 60)
+            }
+            let reason =
+                status.stage == .finished
+                ? "Сессия сегодняшнего дня уже завершена."
+                : "Полный интервал фокусирования (\(program.duration(for: .focus)) мин) не помещается до конца дня."
+            let message =
+                "\(reason)\n\nНачало дня по настройкам: \(clock(program.startMinutes)).\n"
+                + "Конец дня по настройкам: \(clock(program.endMinutes)).\n"
+                + "Сейчас: \(formatter.string(from: time.date)).\n\nПроверьте настройки рабочего дня."
+            log("[Таймер] Запуск не выполнен: \(message)")
+            return message
+        }
+        return nil
     }
 
     public func pause() {
         process(engine.pause(at: currentTime(), calendar: calendarProvider()))
         finishUpdate()
+        log("[Таймер] Пауза: \(status.stage), остаток \(status.remainingSeconds ?? 0) с")
     }
 
     public func resume() {
         process(engine.resume(at: currentTime(), calendar: calendarProvider()))
         finishUpdate()
+        log("[Таймер] Продолжить работу: \(status.stage), остаток \(status.remainingSeconds ?? 0) с")
     }
 
     public func continueAfterRest() {
@@ -121,7 +152,7 @@ public final class SessionCoordinator {
     }
 
     public func saveProgram(_ values: DailyProgramSettings) throws {
-        try saveProgram(values.makeProgram())
+        try saveProgram(values.makeProgram(preserving: settings.loadProgram().restDurationOverrides))
     }
 
     public func handleSystemEvent(_ event: MacSystemEvent) {

@@ -156,9 +156,11 @@ public struct TimerEngine: Sendable {
     @discardableResult
     public mutating func pause(at time: TimerTime, calendar: Calendar) -> [TimerEffect] {
         let effects = advance(to: time, calendar: calendar)
-        guard effects.isEmpty, case .focus(var interval) = state,
-            time.date < interval.context.dayEnd
-        else { return effects }
+        guard effects.isEmpty, case .focus(var interval) = state else { return effects }
+        guard time.date < interval.context.dayEnd else {
+            state = .finished(interval.context)
+            return [.dayFinished]
+        }
 
         interval.rebase(at: time)
         interval.context.pauseCount += 1
@@ -220,6 +222,10 @@ public struct TimerEngine: Sendable {
         case .focus(var interval):
             interval.rebase(at: time)
             interval.context = updatedContext(interval.context, program: program, at: time, calendar: calendar)
+            guard time.date < effectiveLimit(for: interval.context) else {
+                state = .finished(interval.context)
+                return [.dayFinished]
+            }
             interval.durationSeconds = seconds(program.duration(for: .focus))
             if interval.consumedSeconds >= interval.durationSeconds {
                 interval.consumedSeconds = interval.durationSeconds
@@ -230,6 +236,10 @@ public struct TimerEngine: Sendable {
         case .paused(var pause):
             pause.interval.context = updatedContext(
                 pause.interval.context, program: program, at: time, calendar: calendar)
+            guard time.date < effectiveLimit(for: pause.interval.context) else {
+                state = .finished(pause.interval.context)
+                return [.dayFinished]
+            }
             pause.interval.durationSeconds = seconds(program.duration(for: .focus))
             if pause.interval.consumedSeconds >= pause.interval.durationSeconds {
                 pause.interval.consumedSeconds = pause.interval.durationSeconds

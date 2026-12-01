@@ -79,6 +79,27 @@ final class SettingsPreviewViewTests: XCTestCase {
         XCTAssertEqual(messages, ["[Настройки] Отдых: 25 мин", "[Настройки] Изменения отменены"])
     }
 
+    func testCancelPreservesBothStoredRestAssignments() throws {
+        let context = makeContext()
+        defer { context.defaults.removePersistentDomain(forName: context.suiteName) }
+        let payload = """
+            {"startMinutes":540,"dayHours":8,
+             "defaults":[{"kind":"focus","durationMinutes":40},{"kind":"rest","durationMinutes":20}],
+             "restDurationOverrides":[{"afterFocusNumber":3,"durationMinutes":60},
+                                      {"afterFocusNumber":6,"durationMinutes":30}]}
+            """
+        context.defaults.set(Data(payload.utf8), forKey: "dailyProgram")
+        let store = SettingsStore(defaults: context.defaults)
+        let original = store.loadProgram()
+        XCTAssertEqual(original.restDurationOverrides.count, 2)
+        let view = SettingsPreviewView(coordinator: context.coordinator, close: {}, log: { _ in })
+
+        view.logChange("Длинные перерывы", value: "90 мин")
+        view.cancelEditing()
+
+        XCTAssertEqual(store.loadProgram(), original)
+    }
+
     private func makeContext() -> TestContext {
         let suiteName = "SettingsPreviewViewTests.\(UUID().uuidString)"
         let defaults = UserDefaults(suiteName: suiteName)!

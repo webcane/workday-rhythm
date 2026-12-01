@@ -35,7 +35,7 @@ public struct DailyProgramSettings: Equatable, Sendable {
         longBreakAfter = program.restDurationOverrides.first?.afterFocusNumber
     }
 
-    func makeProgram() throws -> DailyProgram {
+    func makeProgram(preserving overrides: [RestDurationOverride] = []) throws -> DailyProgram {
         try DailyProgram(
             startMinutes: startMinutes,
             dayHours: dayHours,
@@ -43,9 +43,9 @@ public struct DailyProgramSettings: Equatable, Sendable {
                 .init(kind: .focus, durationMinutes: focusMinutes),
                 .init(kind: .rest, durationMinutes: restMinutes),
             ],
-            restDurationOverrides: longBreakAfter.map {
+            restDurationOverrides: (longBreakAfter.map {
                 [.init(afterFocusNumber: $0, durationMinutes: longBreakMinutes)]
-            } ?? []
+            } ?? []) + Array(overrides.dropFirst())
         )
     }
 }
