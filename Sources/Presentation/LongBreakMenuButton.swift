@@ -13,19 +13,15 @@ struct LongBreakMenuButton: View {
     @State private var anchor = MenuAnchorBox()
 
     var body: some View {
-        if #available(macOS 14.0, *) {
-            control
-                .onKeyPress(.space) {
-                    presentMenu()
-                    return .handled
-                }
-                .onKeyPress(.return) {
-                    presentMenu()
-                    return .handled
-                }
-        } else {
-            control
-        }
+        control
+            .onKeyPress(.space) {
+                presentMenu()
+                return .handled
+            }
+            .onKeyPress(.return) {
+                presentMenu()
+                return .handled
+            }
     }
 
     private var control: some View {
