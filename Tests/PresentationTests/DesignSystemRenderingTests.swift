@@ -67,6 +67,19 @@ final class DesignSystemRenderingTests: XCTestCase {
     }
 
     @MainActor
+    func testInvalidBreakProjectionRendersInBothAppearances() throws {
+        let form = DailyProgramView(
+            draft: .constant(.init()), endTime: "—",
+            breakOptions: LongBreakOptionsSnapshot(options: [], errorMessage: "Проверьте параметры программы."),
+            save: {}, cancel: {})
+        XCTAssertFalse(form.isSaveEnabled)
+        XCTAssertEqual(form.breakErrorMessage, "Проверьте параметры программы.")
+        for scheme in [ColorScheme.light, .dark] {
+            try render(form.formContent.frame(width: 720), scheme: scheme, name: "settings-break-invalid")
+        }
+    }
+
+    @MainActor
     func testBreakErrorDoesNotMoveButtonsOrRequireFixedHeight() throws {
         _ = NSApplication.shared
         var draft = DailyProgramDraft()

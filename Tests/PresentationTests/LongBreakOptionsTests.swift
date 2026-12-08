@@ -96,4 +96,19 @@ final class LongBreakOptionsTests: XCTestCase {
         XCTAssertFalse(snapshot.options.contains(where: \.isAvailable))
         XCTAssertNil(snapshot.errorMessage)
     }
+
+    func testEmptyAndInvalidProjectionsShowLocalErrorsAndDisableSave() {
+        let empty = LongBreakOptionsSnapshot(options: [])
+        let emptyView = DailyProgramView(
+            draft: .constant(.init()), endTime: "—", breakOptions: empty, save: {}, cancel: {})
+        XCTAssertEqual(
+            emptyView.breakErrorMessage, "До конца дня не помещаются перерыв и следующий фокус.")
+        XCTAssertFalse(emptyView.isSaveEnabled)
+
+        let invalid = LongBreakOptionsSnapshot(options: [], errorMessage: "Проверьте параметры программы.")
+        let invalidView = DailyProgramView(
+            draft: .constant(.init()), endTime: "—", breakOptions: invalid, save: {}, cancel: {})
+        XCTAssertEqual(invalidView.breakErrorMessage, "Проверьте параметры программы.")
+        XCTAssertFalse(invalidView.isSaveEnabled)
+    }
 }

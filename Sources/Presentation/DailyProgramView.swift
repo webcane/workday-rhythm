@@ -4,6 +4,7 @@ import SwiftUI
 /// Эталон формы: значения, вычисленный конец и прикладные действия поступают извне.
 struct DailyProgramView: View {
     @Binding var draft: DailyProgramDraft
+    @State private var isBreakMenuFocused = false
     let endTime: String
     let breakOptions: LongBreakOptionsSnapshot
     var rules = SessionCoordinator.defaultDailyProgramRules
@@ -87,22 +88,11 @@ struct DailyProgramView: View {
                         title: "Длинный перерыв", scale: .longBreak(for: rules), value: $draft.longBreakMinutes)
                     HStack(spacing: DesignTokens.Space.small) {
                         Text("Начало перерыва")
-                        Menu {
-                            ForEach(breakOptions.options) { option in
-                                Button(option.timeLabel) {
-                                    selectBreak(after: option.afterFocusNumber)
-                                }
-                                .accessibilityLabel(option.accessibilityDescription)
-                                .disabled(!option.isAvailable)
-                            }
-                        } label: {
-                            Text(breakMenuTitle)
-                        }
-                        .fixedSize()
-                        .focusable()
-                        .accessibilityLabel("Начало перерыва")
-                        .accessibilityValue(breakMenuTitle)
-                        .help("Номинальное время от начала дня, без фактических пауз и ожиданий подтверждения.")
+                        LongBreakMenuButton(
+                            title: breakMenuTitle,
+                            options: breakOptions.options,
+                            select: { selectBreak(after: $0) },
+                            onFocusChange: { isBreakMenuFocused = $0 })
                     }
                     error(breakErrorMessage ?? " ")
                         .opacity(breakErrorMessage == nil ? 0 : 1)
@@ -121,7 +111,8 @@ struct DailyProgramView: View {
                 .disabled(isSaving)
             DesignButton(
                 title: "Сохранить изменения", role: .primary,
-                isLoading: isSaving, error: saveError, keyboardShortcut: .defaultAction, action: save
+                isLoading: isSaving, error: saveError,
+                keyboardShortcut: isBreakMenuFocused ? nil : .defaultAction, action: save
             )
             .disabled(!isSaveEnabled)
         }
