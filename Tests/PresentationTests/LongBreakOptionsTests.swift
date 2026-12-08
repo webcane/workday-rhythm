@@ -11,9 +11,15 @@ final class LongBreakOptionsTests: XCTestCase {
         draft.longBreakAfter = 2
         let initial = SessionCoordinator.longBreakOptions(for: draft.optionsRequest)
         XCTAssertEqual(initial.options[1].timeLabel, "С 10:40")
+        let initialView = DailyProgramView(
+            draft: .constant(draft), endTime: "—", breakOptions: initial, save: {}, cancel: {})
+        XCTAssertEqual(initialView.breakMenuTitle, "С 10:40")
         draft.focusMinutes = 45
         let changed = SessionCoordinator.longBreakOptions(for: draft.optionsRequest)
         XCTAssertEqual(changed.options[1].timeLabel, "С 10:50")
+        let changedView = DailyProgramView(
+            draft: .constant(draft), endTime: "—", breakOptions: changed, save: {}, cancel: {})
+        XCTAssertEqual(changedView.breakMenuTitle, "С 10:50")
         XCTAssertEqual(draft.longBreakAfter, 2)
         draft.startMinutes = 570
         draft.restMinutes = 15

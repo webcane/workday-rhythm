@@ -100,21 +100,6 @@ struct DailyProgramView: View {
                         }
                         .fixedSize()
                         .focusable()
-                        .onMoveCommand { direction in
-                            let menuDirection: MoveCommandDirection
-                            switch direction {
-                            case .up: menuDirection = .down
-                            case .down: menuDirection = .up
-                            default: menuDirection = direction
-                            }
-                            if let number = movedSelection(
-                                from: draft.longBreakAfter ?? 0,
-                                in: workNumbers,
-                                direction: menuDirection), !workNumbers.isEmpty
-                            {
-                                selectBreak(after: number)
-                            }
-                        }
                         .accessibilityLabel("Начало перерыва")
                         .accessibilityValue(breakMenuTitle)
                         .help("Номинальное время от начала дня, без фактических пауз и ожиданий подтверждения.")
