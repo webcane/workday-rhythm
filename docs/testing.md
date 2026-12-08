@@ -39,11 +39,71 @@ testRejectedStartExplainsConfiguredHoursAndCurrentTime подтверждает 
 | Пересчёт паузы и ошибочное сохранение | Остаток, номер, этап, события и сохранённая программа | Накопленное время учтено, ошибочный ввод не меняет сессию |
 | Сохранение, граница и повторные команды | Оба порядка в один момент, просроченная граница, повтор запуска, подтверждения и возобновления, вызов после остановки | Проверены этап, точные сигналы и расписание |
 | Загрузка настроек | Валидный JSON, ошибки модели и сохранение двух назначений в отдельном домене UserDefaults | Начальная программа при ошибке, точное восстановление при успехе |
-| Окно настроек | XCTest измеряет рамку и её размещение в области 800 × 600 pt | Рамка помещается. Видимость и навигация в живом окне требуют ручной проверки |
+| Окно настроек | XCTest измеряет рамку и её размещение в области 800 × 600 pt | Рамка 720 × 360 pt помещается; видимость и навигация в живом окне подтверждены 8 декабря 2026 года |
 | Команды в строке меню | Действующий `NSMenu` и проверенный сценарий show-timer-progress | Требование отдельного popover снято в delta |
 
-Задачи 5.2 и 6.6 требуют ручного прогона актуальной оболочки. После прогона
-запишите результат здесь и повторите финальную проверку по задаче 6.8.
+Ручной прогон задач 5.2 и 6.6 выполнен 8 декабря 2026 года; результаты записаны
+в разделе «Итоговая проверка 8 декабря 2026 года».
+
+## Итоговая проверка 8 декабря 2026 года
+
+### Ручной сценарий 5.2
+
+Пользователь прошёл сценарий «Ручная проверка оболочки» полностью на актуальной
+сборке: меню команд, toolbar-панель «Рабочий день», изменение и сохранение настроек
+с консольным выводом, отмена без записи, пауза и продолжение с сохранением номера
+работы, ожидание «Продолжить» после отдыха, сон через границу интервала, конец дня
+без завершения процесса, повторное открытие окна, выход и повторный запуск без
+восстановления сессии и с сохранёнными параметрами. Замечаний нет.
+
+### Живое окно 6.6
+
+Измеренная рамка окна настроек — `720 × 360` pt (тест печатает
+`Settings window required available area`). В минимальной поддерживаемой доступной
+области `800 × 600` pt рамка помещается. В реальном окне пользователь подтвердил:
+все поля, шкалы, выбор длинного перерыва, конец дня и обе кнопки видны одновременно
+без прокрутки; Tab доходит до выбора перерыва и обеих кнопок. Результаты измерения
+и наблюдения зафиксированы раздельно.
+
+### Финальные проверки 6.8
+
+Toolchain: Xcode 26.6 (сборка 17F113), Apple Swift 6.3.3, macOS arm64.
+
+- `just check` — линтер `swift-format --strict`, `scripts/check-names.sh`, `swift build`,
+  `swift test`: 103 XCTest, 0 ошибок, exit 0.
+- `git diff --check` — exit 0.
+- `openspec validate build-scheduled-menu-bar-timer --strict` — «Change is valid», exit 0.
+
+`just check` выполнен при временно убранном неотслеживаемом файле
+`Tests/SessionCoordinatorTests/VirtualSessionClockTests.swift`. Этот файл относится к
+изменению `add-virtual-time-session-validation`, где реализация `VirtualSessionClock`
+ещё отсутствует, и в текущем дереве ломает компиляцию тестов. Файл возвращён на место;
+до реализации соседнего изменения проверка с ним красная. Это ограничение окружения,
+а не регрессия текущего изменения.
+
+| Требование / сценарий | Проверка | Результат |
+|---|---|---|
+| daily-program: длительности цикла, границы дня, длинные перерывы | `DailyProgramTests`, `DailyProgramRulesTests`, `LongBreakProjectionTests` | Пройдено |
+| daily-program: приоритет индивидуальной длительности, конец дня | `testInitialProgramAndEndUsingOverrideDelta`, `testTwoOverridesAndNegativeDelta`, `testLunchAfterFourthFocusKeepsAlternationAndRestNumber` | Пройдено |
+| daily-program: сохранение и загрузка программы | `SettingsStoreTests` (4 проверки), `testSavingEditableSettingsPersistsAndAppliesProgram` | Пройдено |
+| timer-cycle: чередование, нумерация, пауза работы | `testFocusRestAndConfirmationTransitionsAreIdempotent`, `testSeveralPausesAccumulateAndRejectNestedPause`, `testChangingDurationWhilePausedPreservesConsumedWorkAndEmitsOnce` | Пройдено |
+| timer-cycle: подтверждение следующей работы, пропуск интервалов | `testConfirmationChecksFullDurationAtSecondPrecision`, `testOrdinaryAndOverriddenRestMustFitToTheSecond`, `testLateConfirmationStartsFullFocusWhenItFits`, `testRestAndLongRestAreSkippedWithoutTruncation`, `testStartedFocusFinishesAfterEndAndSkipsRest` | Пройдено |
+| timer-cycle: изменение границ рабочего дня | `testUpdatingDurationsPreservesConsumedTime`, `testUpdatingRestAndBoundaryAppliesImmediately`, `testUpdatingCommonRestDoesNotChangeCurrentOverride`, `testShorterDayImmediatelyFinishesFocusRestAndWaiting`, `testShortenedDayFinishesOnPauseAndCannotRestartToday`, `testShortenedDayFinishesAlreadyPausedSessionOnSave` | Пройдено |
+| timer-cycle: сон и изменение системных часов | `testSleepProducesOnlyCurrentSignal`, `testClockChangePreservesRemainingAndMidnightFinishes`, `testClockChangeKeepsRemainingDuration` | Пройдено |
+| timer-cycle: одно актуальное событие перехода | `testSaveAndBoundaryAreSerializedAndStaleBoundaryDoesNotDuplicateSignal`, `testSaveAndBoundaryAtSameTimeInEitherOrder`, `testOverdueSaveAndRepeatedCommandsScheduleOnlyCurrentStage`, `testCallbackAfterStopCannotRestartSession` | Пройдено |
+| timer-cycle: выход завершает сессию, фоновое состояние | `testExitDropsSessionButKeepsSettings`, `testStatusUpdatesFollowBoundariesWakeAndDayEnd`, `testStatusReadsAtExpiredBoundaryDoNotAdvanceOrSendSignals` | Пройдено |
+| timer-cycle: сквозной сценарий 09:00–17:40 | `testTimelineWithLunchAndLatePauseFinishesAtSeventeenThirtyFive` | Пройдено |
+| menu-bar-control: состояние и команды | `MenuBarTimerDisplayTests`, `testTicksOnlyDuringFocusAndRestAndDoesNotDuplicateScheduling`, `testSessionCommandsCallOnlyTheirHandlers` | Пройдено |
+| menu-bar-control: объяснение недоступного запуска | `testRejectedStartExplainsConfiguredHoursAndCurrentTime` + видимый диалог в ручном сценарии | Пройдено |
+| menu-bar-control: высота окна и видимость действий формы | `testWindowFitsSupportedAvailableScreenAreas`, `testSettingsWindowHostsInteractiveFormAndUsesContentHeight`, `testSmallResizeIsRejectedEvenIfHostingResetsWindowMinimum`, `testAllSettingsHavePreferredContentHeight`, `testBreakErrorDoesNotMoveButtonsOrRequireFixedHeight` + живое окно | Пройдено |
+| menu-bar-control: завершение редактирования, настройки и выход | `testSuccessfulSaveLogsProgramAppliesItAndCloses`, `testCancelLogsWithoutSavingAndCloses`, `testInvalidSaveDoesNotLogSuccessOrClose`, `testEditingFirstRestPreservesSecondSavedAssignment`, `testCancelPreservesBothStoredRestAssignments`, `testSettingsCommandCallsOnlySettingsHandler`, `testQuitCommandCallsOnlyQuitHandler` | Пройдено |
+| application-shell: открытие настроек | `testSettingsCommandCallsOnlySettingsHandler` + живое окно в ручном сценарии | Пройдено |
+| interface-design-system: popover строки меню | Задача 6.7: контракт заменён действующим `NSMenu`, delta согласована | Пройдено |
+| Границы архитектуры | `ArchitectureTests` (3 проверки) | Пройдено |
+
+Незакрытых ручных шагов по задачам 5.2 и 6.6 нет. Отдельно остаётся зависимость от
+реализации `add-virtual-time-session-validation`: до неё `just check` с неотслеживаемым
+`VirtualSessionClockTests.swift` не проходит компиляцию тестов.
 
 ## Проверка номинальных вариантов длинного перерыва
 
