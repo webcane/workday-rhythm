@@ -77,6 +77,28 @@ final class SettingsStoreTests: XCTestCase {
         XCTAssertEqual(store.lastStartPromptDate(), date)
     }
 
+    func testAlertSettingsAndStartedDayPersistIndependently() throws {
+        let defaults = makeDefaults()
+        let store = SettingsStore(defaults: defaults)
+        XCTAssertEqual(store.loadAlertSettings(), .initial)
+        XCTAssertNil(store.lastStartedDay())
+        defaults.set(Data("{}".utf8), forKey: "alertSettings")
+        XCTAssertEqual(store.loadAlertSettings(), .initial)
+
+        let settings = AlertSettings(morningNotificationsEnabled: true)
+        let date = Date(timeIntervalSince1970: 1_800_000_000)
+        try store.saveAlertSettings(settings)
+        store.saveLastStartedDay(date)
+        let reloaded = SettingsStore(defaults: defaults)
+        XCTAssertEqual(reloaded.loadAlertSettings(), settings)
+        XCTAssertEqual(reloaded.lastStartedDay(), date)
+        XCTAssertNil(reloaded.lastStartPromptDate())
+        reloaded.saveLastStartPromptDate(date)
+        reloaded.clearLastStartPromptDate()
+        XCTAssertNil(reloaded.lastStartPromptDate())
+        XCTAssertEqual(reloaded.lastStartedDay(), date)
+    }
+
     private func makeDefaults() -> UserDefaults {
         let name = "SettingsStoreTests.\(UUID().uuidString)"
         let defaults = UserDefaults(suiteName: name)!

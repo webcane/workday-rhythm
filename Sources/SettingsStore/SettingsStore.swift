@@ -14,7 +14,9 @@ public final class SettingsStore {
 
     private enum Key {
         static let program = "dailyProgram"
+        static let alerts = "alertSettings"
         static let lastStartPromptDate = "lastStartPromptDate"
+        static let lastStartedDay = "lastStartedDay"
     }
 
     public init(defaults: UserDefaults = .standard) {
@@ -35,6 +37,34 @@ public final class SettingsStore {
             throw StorageError.encodingFailed
         }
         defaults.set(data, forKey: Key.program)
+    }
+
+    public func loadAlertSettings() -> AlertSettings {
+        guard let data = defaults.data(forKey: Key.alerts),
+            let settings = try? decoder.decode(AlertSettings.self, from: data)
+        else {
+            return .initial
+        }
+        return settings
+    }
+
+    public func saveAlertSettings(_ settings: AlertSettings) throws {
+        guard let data = try? encoder.encode(settings) else {
+            throw StorageError.encodingFailed
+        }
+        defaults.set(data, forKey: Key.alerts)
+    }
+
+    public func lastStartedDay() -> Date? {
+        defaults.object(forKey: Key.lastStartedDay) as? Date
+    }
+
+    public func saveLastStartedDay(_ date: Date) {
+        defaults.set(date, forKey: Key.lastStartedDay)
+    }
+
+    public func clearLastStartPromptDate() {
+        defaults.removeObject(forKey: Key.lastStartPromptDate)
     }
 
     public func lastStartPromptDate() -> Date? {
