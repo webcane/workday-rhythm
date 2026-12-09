@@ -27,7 +27,7 @@ public final class MacIntegration: NSObject, MacIntegrating {
     public static func makeRestWindow() -> NSPanel {
         let panel = NSPanel(
             contentRect: NSRect(x: 0, y: 0, width: 420, height: 240),
-            styleMask: [.titled, .nonactivatingPanel],
+            styleMask: [.titled],
             backing: .buffered,
             defer: false
         )

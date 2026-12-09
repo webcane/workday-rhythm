@@ -8,6 +8,44 @@ import XCTest
 
 @MainActor
 final class SessionCoordinatorTests: XCTestCase {
+    func testMorningNotificationDoesNotStartDayAndRejectsStaleAction() async throws {
+        let environment = makeEnvironment()
+        let notifications = FakeMorningNotifications()
+        let coordinator = environment.coordinator(morningNotifications: notifications)
+        try await coordinator.setMorningNotificationsEnabled(true)
+        environment.integration.emit(.wake)
+        environment.integration.emit(.activity)
+        for _ in 0..<100 where notifications.dates.isEmpty { await Task.yield() }
+        XCTAssertEqual(notifications.dates.count, 1)
+        XCTAssertEqual(coordinator.status.stage, .ready)
+
+        let now = environment.time.snapshot().date
+        notifications.onStart?(now.addingTimeInterval(-86_400))
+        XCTAssertEqual(coordinator.status.stage, .ready)
+        notifications.onStart?(now)
+        XCTAssertEqual(coordinator.status.stage, .focus)
+        let status = coordinator.status
+        notifications.onStart?(now)
+        XCTAssertEqual(coordinator.status, status)
+        XCTAssertEqual(environment.settings.lastStartedDay(), now)
+    }
+
+    func testMorningPermissionIsRequestedOnlyWhenUndetermined() async throws {
+        let environment = makeEnvironment()
+        let notifications = FakeMorningNotifications()
+        notifications.permission = .undetermined
+        let coordinator = environment.coordinator(morningNotifications: notifications)
+        try await coordinator.setMorningNotificationsEnabled(true)
+        XCTAssertEqual(notifications.permissionRequests, 1)
+        XCTAssertTrue(coordinator.morningNotificationsEnabled)
+        try await coordinator.setMorningNotificationsEnabled(false)
+        try await coordinator.setMorningNotificationsEnabled(true)
+        XCTAssertEqual(notifications.permissionRequests, 1)
+        XCTAssertTrue(notifications.dates.isEmpty)
+        XCTAssertNil(environment.settings.lastStartPromptDate())
+        XCTAssertEqual(coordinator.status.stage, .ready)
+    }
+
     func testPlaysOnceAtEachIntervalBoundary() throws {
         let environment = makeEnvironment()
         var soundCount = 0
@@ -441,6 +479,7 @@ private struct Environment {
     let calendar: Calendar
 
     func coordinator(
+        morningNotifications: (any MorningNotifying)? = nil,
         playIntervalSound: @escaping () -> Void = {},
         signalHandler: @escaping (SessionSignal) -> Void = { _ in }
     ) -> SessionCoordinator {
@@ -449,6 +488,7 @@ private struct Environment {
             integration: integration,
             timeSource: time,
             calendarProvider: { calendar },
+            morningNotifications: morningNotifications,
             playIntervalSound: playIntervalSound,
             signalHandler: signalHandler
         )
@@ -505,5 +545,25 @@ private final class FakeMacIntegration: MacIntegrating {
 
     func emit(_ event: MacSystemEvent) {
         eventHandler?(event)
+    }
+}
+
+@MainActor
+private final class FakeMorningNotifications: MorningNotifying {
+    var onStart: ((Date) -> Void)?
+    private(set) var dates: [Date] = []
+
+    var permission: MorningAuthorization = .allowed
+    private(set) var permissionRequests = 0
+
+    func authorization() async -> MorningAuthorization { permission }
+
+    func requestAuthorization() async throws {
+        permissionRequests += 1
+        permission = .denied
+    }
+
+    func send(for date: Date) async throws {
+        dates.append(date)
     }
 }

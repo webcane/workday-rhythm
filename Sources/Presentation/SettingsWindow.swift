@@ -1,9 +1,47 @@
 import AppKit
+import SwiftUI
 
 /// Окно удерживает ограничения независимо от перерасчёта minimum size hosting-представлением.
 @MainActor
-final class SettingsWindow: NSWindow, NSWindowDelegate {
+final class SettingsWindow: NSWindow, NSWindowDelegate, NSToolbarDelegate {
     static let preferredContentWidth: CGFloat = 720
+
+    private let programPanel = NSToolbarItem.Identifier("settings-program")
+    private let signalsPanel = NSToolbarItem.Identifier("settings-signals")
+    var onClose: (() -> Void)?
+    let selection = SettingsPanelSelection()
+
+    func installPanels() {
+        let toolbar = NSToolbar(identifier: "settings")
+        toolbar.delegate = self
+        self.toolbar = toolbar
+    }
+
+    func toolbarAllowedItemIdentifiers(_ toolbar: NSToolbar) -> [NSToolbarItem.Identifier] {
+        [programPanel, signalsPanel]
+    }
+
+    func toolbarDefaultItemIdentifiers(_ toolbar: NSToolbar) -> [NSToolbarItem.Identifier] {
+        [programPanel, signalsPanel]
+    }
+
+    func toolbar(
+        _ toolbar: NSToolbar, itemForItemIdentifier identifier: NSToolbarItem.Identifier,
+        willBeInsertedIntoToolbar flag: Bool
+    ) -> NSToolbarItem? {
+        guard identifier == programPanel || identifier == signalsPanel else { return nil }
+        let item = NSToolbarItem(itemIdentifier: identifier)
+        let isProgram = identifier == programPanel
+        item.label = isProgram ? "Расписание" : "Сигналы"
+        item.image = NSImage(systemSymbolName: isProgram ? "calendar" : "bell", accessibilityDescription: item.label)
+        item.target = self
+        item.action = #selector(selectPanel(_:))
+        return item
+    }
+
+    @objc private func selectPanel(_ item: NSToolbarItem) {
+        selection.showsSignals = item.itemIdentifier == signalsPanel
+    }
 
     private var minimumFrameSize: NSSize?
     private var maximumFrameHeight: CGFloat?
@@ -37,6 +75,10 @@ final class SettingsWindow: NSWindow, NSWindowDelegate {
         setFrame(target, display: false)
     }
 
+    func windowWillClose(_ notification: Notification) {
+        onClose?()
+    }
+
     func windowWillResize(_ sender: NSWindow, to frameSize: NSSize) -> NSSize {
         constrainedSize(frameSize)
     }
@@ -60,4 +102,9 @@ final class SettingsWindow: NSWindow, NSWindowDelegate {
             width: minimumFrameSize.width,
             height: min(max(proposed.height, minimumFrameSize.height), maximumFrameHeight))
     }
+}
+
+@MainActor
+final class SettingsPanelSelection: ObservableObject {
+    @Published var showsSignals = false
 }

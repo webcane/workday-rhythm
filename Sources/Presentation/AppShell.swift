@@ -10,7 +10,7 @@ public final class AppShell: NSObject, NSApplicationDelegate, NSMenuDelegate {
     private var restWasShown = false
     private let coordinator: SessionCoordinator
     private var statusItem: NSStatusItem?
-    private var settingsWindow: NSWindow?
+    private var settingsWindow: SettingsWindow?
     private var menu: NSMenu?
     private let timerArtwork = MenuBarTimerArtwork()
     private lazy var timerRefresh = MenuBarTimerRefresh { [weak self] in
@@ -68,10 +68,16 @@ public final class AppShell: NSObject, NSApplicationDelegate, NSMenuDelegate {
 
     private func showSettings() {
         if settingsWindow == nil {
-            settingsWindow = Self.makeSettingsWindow(coordinator: coordinator)
+            let window = Self.makeSettingsWindow(coordinator: coordinator)
+            window.onClose = { [weak self] in
+                self?.settingsWindow = nil
+                self?.updateActivationPolicy()
+            }
+            settingsWindow = window
         }
+        updateActivationPolicy()
         settingsWindow?.makeKeyAndOrderFront(nil)
-        NSApplication.shared.activate(ignoringOtherApps: true)
+        NSApplication.shared.activate()
     }
 
     private func startDay() {
@@ -83,7 +89,7 @@ public final class AppShell: NSObject, NSApplicationDelegate, NSMenuDelegate {
         alert.informativeText = message
         alert.addButton(withTitle: "Открыть настройки")
         alert.addButton(withTitle: "Закрыть")
-        NSApplication.shared.activate(ignoringOtherApps: true)
+        NSApplication.shared.activate()
         if alert.runModal() == .alertFirstButtonReturn {
             showSettings()
         }
@@ -121,7 +127,10 @@ public final class AppShell: NSObject, NSApplicationDelegate, NSMenuDelegate {
         let waiting = status.stage == .awaitingConfirmation
         guard status.stage == .rest || (waiting && coordinator.completedRest) else {
             restWindow?.orderOut(nil)
-            restWasShown = false
+            if restWasShown {
+                restWasShown = false
+                updateActivationPolicy()
+            }
             return
         }
         let panel = restWindow ?? makeRestWindow()
@@ -154,7 +163,17 @@ public final class AppShell: NSObject, NSApplicationDelegate, NSMenuDelegate {
         )
         if !restWasShown {
             restWasShown = true
-            panel.orderFrontRegardless()
+            updateActivationPolicy()
+            NSApplication.shared.activate()
+            panel.makeKeyAndOrderFront(nil)
+        }
+    }
+
+    private func updateActivationPolicy() {
+        let application = NSApplication.shared
+        let policy: NSApplication.ActivationPolicy = restWasShown || settingsWindow != nil ? .regular : .accessory
+        if application.activationPolicy() != policy {
+            application.setActivationPolicy(policy)
         }
     }
 
@@ -195,10 +214,13 @@ public final class AppShell: NSObject, NSApplicationDelegate, NSMenuDelegate {
         window.isReleasedWhenClosed = false
         window.delegate = window
         let content = NSHostingView(
-            rootView: SettingsPreviewView(coordinator: coordinator, close: { [weak window] in window?.close() }))
+            rootView: SettingsPreviewView(
+                coordinator: coordinator, selection: window.selection, close: { [weak window] in window?.close() }
+            ))
         // Высота окна выводится из полного предпочтительного размера SwiftUI-содержимого.
         content.sizingOptions = [.intrinsicContentSize]
         window.contentView = content
+        window.installPanels()
         let screenFrame = NSScreen.main?.visibleFrame ?? NSRect(x: 0, y: 0, width: 1440, height: 900)
         window.updateSizeLimits(screenFrame: screenFrame)
         window.center()

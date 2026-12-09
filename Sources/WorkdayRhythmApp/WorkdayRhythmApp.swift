@@ -12,7 +12,11 @@ struct WorkdayRhythmApp {
         application.setActivationPolicy(.accessory)
         let integration = MacIntegration()
         let coordinator = SessionCoordinator(
-            settings: SettingsStore(), integration: integration, playIntervalSound: integration.playIntervalSound)
+            settings: SettingsStore(),
+            integration: integration,
+            morningNotifications: Bundle.main.bundleIdentifier == nil ? nil : MorningNotifications(),
+            playIntervalSound: integration.playIntervalSound
+        )
         let shell = AppShell(coordinator: coordinator, makeRestWindow: MacIntegration.makeRestWindow)
         application.delegate = shell
         withExtendedLifetime(shell) {

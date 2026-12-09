@@ -8,6 +8,18 @@ import XCTest
 
 @MainActor
 final class SettingsPreviewViewTests: XCTestCase {
+    func testSharedSaveTurnsMorningNotificationsOff() throws {
+        let context = makeContext()
+        defer { context.defaults.removePersistentDomain(forName: context.suiteName) }
+        try context.coordinator.saveMorningNotificationPreference(true)
+        var closed = false
+        let view = SettingsPreviewView(coordinator: context.coordinator, close: { closed = true })
+
+        XCTAssertNil(view.save(context.coordinator.programSettings, morningNotifications: false))
+        XCTAssertFalse(context.coordinator.morningNotificationsEnabled)
+        XCTAssertTrue(closed)
+    }
+
     func testSuccessfulSaveLogsProgramAppliesItAndCloses() throws {
         let context = makeContext()
         defer { context.defaults.removePersistentDomain(forName: context.suiteName) }

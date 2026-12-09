@@ -8,6 +8,8 @@ struct DailyProgramView: View {
     let endTime: String
     let breakOptions: LongBreakOptionsSnapshot
     var rules = SessionCoordinator.defaultDailyProgramRules
+    var morningNotifications: Binding<Bool>? = nil
+    var showsSignals = false
     var notice: String?
     var isSaving = false
     var isSaveAvailable = true
@@ -24,7 +26,18 @@ struct DailyProgramView: View {
 
     var formContent: some View {
         VStack(spacing: 0) {
-            editorContent
+            ZStack(alignment: .topLeading) {
+                editorContent
+                    .opacity(showsSignals ? 0 : 1)
+                    .allowsHitTesting(!showsSignals)
+                    .accessibilityHidden(showsSignals)
+                if let morningNotifications {
+                    SignalSettingsView(enabled: morningNotifications)
+                        .opacity(showsSignals ? 1 : 0)
+                        .allowsHitTesting(showsSignals)
+                        .accessibilityHidden(!showsSignals)
+                }
+            }
             Divider()
             actionBar
         }
@@ -112,7 +125,7 @@ struct DailyProgramView: View {
             DesignButton(
                 title: "Сохранить изменения", role: .primary,
                 isLoading: isSaving, error: saveError,
-                keyboardShortcut: isBreakMenuFocused ? nil : .defaultAction, action: save
+                keyboardShortcut: isBreakMenuFocused && !showsSignals ? nil : .defaultAction, action: save
             )
             .disabled(!isSaveEnabled)
         }

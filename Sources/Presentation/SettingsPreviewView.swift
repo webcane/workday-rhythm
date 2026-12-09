@@ -4,6 +4,8 @@ import SwiftUI
 /// Редактируемая панель параметров рабочего дня.
 struct SettingsPreviewView: View {
     @State private var draft: DailyProgramDraft
+    @State private var morningNotifications: Bool
+    @ObservedObject private var selection: SettingsPanelSelection
     @State private var saveError: String?
     private let coordinator: SessionCoordinator
     private let close: () -> Void
@@ -11,11 +13,14 @@ struct SettingsPreviewView: View {
 
     init(
         coordinator: SessionCoordinator,
+        selection: SettingsPanelSelection = SettingsPanelSelection(),
         close: @escaping () -> Void,
         log: @escaping (String) -> Void = { print($0) }
     ) {
         self.coordinator = coordinator
         self.close = close
+        self.selection = selection
+        _morningNotifications = State(initialValue: coordinator.morningNotificationsEnabled)
         self.log = log
         _draft = State(initialValue: DailyProgramDraft(settings: coordinator.programSettings))
     }
@@ -26,9 +31,14 @@ struct SettingsPreviewView: View {
             draft: $draft, endTime: endTime,
             breakOptions: options,
             rules: coordinator.dailyProgramRules,
-            saveError: saveError, save: { saveError = save(draft.settings) },
+            morningNotifications: $morningNotifications, showsSignals: selection.showsSignals,
+            saveError: saveError,
+            save: {
+                saveError = save(draft.settings, morningNotifications: morningNotifications)
+            },
             cancel: {
                 draft = DailyProgramDraft(settings: coordinator.programSettings)
+                morningNotifications = coordinator.morningNotificationsEnabled
                 saveError = nil
                 cancelEditing()
             }
@@ -65,9 +75,14 @@ struct SettingsPreviewView: View {
         return String(format: "%02d:%02d", (minutes / 60) % 24, minutes % 60)
     }
 
-    func save(_ settings: DailyProgramSettings) -> String? {
+    func save(_ settings: DailyProgramSettings, morningNotifications: Bool? = nil) -> String? {
         do {
-            try coordinator.saveProgram(settings)
+            if settings != coordinator.programSettings {
+                try coordinator.saveProgram(settings)
+            }
+            if let morningNotifications, morningNotifications != coordinator.morningNotificationsEnabled {
+                try coordinator.saveMorningNotificationPreference(morningNotifications)
+            }
             log("[Настройки] Сохранено: \(programDescription(settings))")
             close()
             return nil

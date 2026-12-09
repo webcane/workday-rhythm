@@ -9,6 +9,21 @@ import XCTest
 
 final class SettingsWindowTests: XCTestCase {
     @MainActor
+    func testToolbarSwitchesPanelsInSameWindow() throws {
+        let application = NSApplication.shared
+        let window = makeSettingsWindow()
+        let initialHeight = window.frame.height
+        let items = try XCTUnwrap(window.toolbar?.items)
+        let signals = try XCTUnwrap(items.first { $0.label == "Сигналы" })
+        let program = try XCTUnwrap(items.first { $0.label == "Расписание" })
+        XCTAssertTrue(application.sendAction(try XCTUnwrap(signals.action), to: signals.target, from: signals))
+        XCTAssertTrue(window.selection.showsSignals)
+        XCTAssertEqual(window.frame.height, initialHeight)
+        XCTAssertTrue(application.sendAction(try XCTUnwrap(program.action), to: program.target, from: program))
+        XCTAssertTrue(window.contentView is NSHostingView<SettingsPreviewView>)
+    }
+
+    @MainActor
     func testSettingsWindowHostsInteractiveFormAndUsesContentHeight() {
         _ = NSApplication.shared
         let window = makeSettingsWindow()

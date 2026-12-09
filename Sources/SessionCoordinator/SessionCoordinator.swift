@@ -14,6 +14,10 @@ public final class SessionCoordinator {
     private let integration: any MacIntegrating
     private let timeSource: any SystemTimeProviding
     private let calendarProvider: () -> Calendar
+    private let morningNotifications: (any MorningNotifying)?
+    private var morningTimer: Task<Void, Never>?
+    private var checkingMorning = false
+    private var stopped = false
     private let playIntervalSound: () -> Void
     private let signalHandler: (SessionSignal) -> Void
     private let log: (String) -> Void
@@ -84,6 +88,7 @@ public final class SessionCoordinator {
         integration: any MacIntegrating,
         timeSource: any SystemTimeProviding = MacSystemTimeSource(),
         calendarProvider: @escaping () -> Calendar = { .autoupdatingCurrent },
+        morningNotifications: (any MorningNotifying)? = nil,
         playIntervalSound: @escaping () -> Void = {},
         signalHandler: @escaping (SessionSignal) -> Void = { _ in },
         log: @escaping (String) -> Void = { print($0) }
@@ -93,12 +98,17 @@ public final class SessionCoordinator {
         self.integration = integration
         self.timeSource = timeSource
         self.calendarProvider = calendarProvider
+        self.morningNotifications = morningNotifications
         self.playIntervalSound = playIntervalSound
         self.signalHandler = signalHandler
         self.log = log
         integration.startObserving { [weak self] event in
             self?.handleSystemEvent(event)
         }
+        morningNotifications?.onStart = { [weak self] date in
+            self?.startFromNotification(date)
+        }
+        scheduleMorningCheck()
     }
 
     @discardableResult
@@ -106,6 +116,9 @@ public final class SessionCoordinator {
         let time = currentTime()
         let previous = status.stage
         process(engine.start(program: settings.loadProgram(), at: time, calendar: calendarProvider()))
+        if status.stage == .focus && previous != .focus {
+            settings.saveLastStartedDay(time.date)
+        }
         finishUpdate()
         log(
             "[Таймер] Начать день: \(previous) → \(status.stage); время \(time.date); конец дня \(settings.loadProgram().endMinutes) мин от полуночи"
@@ -154,6 +167,7 @@ public final class SessionCoordinator {
         try settings.saveProgram(program)
         process(engine.updateProgram(program, at: currentTime(), calendar: calendarProvider()))
         finishUpdate()
+        scheduleMorningCheck()
     }
 
     public func saveProgram(_ values: DailyProgramSettings) throws {
@@ -170,13 +184,117 @@ public final class SessionCoordinator {
             process(engine.advance(to: time, calendar: calendarProvider()))
         }
         finishUpdate()
+        scheduleMorningCheck()
     }
 
     public func stopSession() {
+        stopped = true
+        morningTimer?.cancel()
+        morningNotifications?.onStart = nil
         integration.cancelScheduledBoundary()
         integration.stopObserving()
         engine.stop()
         onStatusChange?(status)
+    }
+
+    public var morningNotificationsEnabled: Bool {
+        settings.loadAlertSettings().morningNotificationsEnabled
+    }
+
+    public func saveMorningNotificationPreference(_ enabled: Bool) throws {
+        try settings.saveAlertSettings(.init(morningNotificationsEnabled: enabled))
+        scheduleMorningCheck()
+        guard enabled else { return }
+        Task { [weak self] in
+            guard let self else { return }
+            do {
+                try await requestMorningPermissionIfNeeded()
+            } catch {
+                log("[Таймер] Не удалось запросить разрешение на уведомления: \(error)")
+            }
+            scheduleMorningCheck()
+        }
+    }
+
+    public func setMorningNotificationsEnabled(_ enabled: Bool) async throws {
+        try settings.saveAlertSettings(.init(morningNotificationsEnabled: enabled))
+        if enabled { try await requestMorningPermissionIfNeeded() }
+        scheduleMorningCheck()
+    }
+
+    private func requestMorningPermissionIfNeeded() async throws {
+        if let morningNotifications, await morningNotifications.authorization() == .undetermined,
+            morningNotificationsEnabled, !stopped
+        {
+            try await morningNotifications.requestAuthorization()
+        }
+    }
+
+    private func scheduleMorningCheck() {
+        morningTimer?.cancel()
+        guard morningNotificationsEnabled, morningNotifications != nil, !stopped else { return }
+        let now = timeSource.snapshot().date
+        let minutes = settings.loadProgram().startMinutes
+        guard
+            let start = calendarProvider().date(
+                bySettingHour: minutes / 60, minute: minutes % 60, second: 0, of: now
+            )
+        else { return }
+        let delay = max(0, start.timeIntervalSince(now))
+        morningTimer = Task { [weak self] in
+            if delay > 0 {
+                do {
+                    try await Task.sleep(for: .seconds(delay))
+                } catch {
+                    return
+                }
+            }
+            guard !Task.isCancelled else { return }
+            self?.morningTimer = nil
+            await self?.checkMorning()
+        }
+    }
+
+    private func checkMorning() async {
+        guard !checkingMorning, let morningNotifications, canOfferMorning else { return }
+        checkingMorning = true
+        defer { checkingMorning = false }
+        guard await morningNotifications.authorization() == .allowed, canOfferMorning, !Task.isCancelled else {
+            return
+        }
+        let date = timeSource.snapshot().date
+        settings.saveLastStartPromptDate(date)
+        do {
+            try await morningNotifications.send(for: date)
+        } catch {
+            settings.clearLastStartPromptDate()
+            log("[Таймер] Не удалось отправить утреннее уведомление: \(error)")
+        }
+    }
+
+    private var canOfferMorning: Bool {
+        guard !stopped, morningNotificationsEnabled, status.stage == .ready || status.stage == .finished else {
+            return false
+        }
+        let now = timeSource.snapshot().date
+        let calendar = calendarProvider()
+        let local = calendar.dateComponents([.hour, .minute], from: now)
+        let minutes = (local.hour ?? 0) * 60 + (local.minute ?? 0)
+        guard minutes >= settings.loadProgram().startMinutes else { return false }
+        return ![settings.lastStartedDay(), settings.lastStartPromptDate()].compactMap { $0 }.contains {
+            calendar.isDate($0, inSameDayAs: now)
+        }
+    }
+
+    private func startFromNotification(_ date: Date) {
+        let now = timeSource.snapshot().date
+        let calendar = calendarProvider()
+        guard !stopped, morningNotificationsEnabled,
+            calendar.isDate(date, inSameDayAs: now),
+            status.stage == .ready || status.stage == .finished,
+            settings.lastStartedDay().map({ !calendar.isDate($0, inSameDayAs: now) }) ?? true
+        else { return }
+        startDay()
     }
 
     private func currentTime() -> TimerTime {
