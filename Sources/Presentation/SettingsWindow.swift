@@ -15,9 +15,14 @@ final class SettingsWindow: NSWindow, NSWindowDelegate, NSToolbarDelegate {
         let toolbar = NSToolbar(identifier: "settings")
         toolbar.delegate = self
         self.toolbar = toolbar
+        toolbar.selectedItemIdentifier = programPanel
     }
 
     func toolbarAllowedItemIdentifiers(_ toolbar: NSToolbar) -> [NSToolbarItem.Identifier] {
+        [programPanel, signalsPanel]
+    }
+
+    func toolbarSelectableItemIdentifiers(_ toolbar: NSToolbar) -> [NSToolbarItem.Identifier] {
         [programPanel, signalsPanel]
     }
 
@@ -41,6 +46,7 @@ final class SettingsWindow: NSWindow, NSWindowDelegate, NSToolbarDelegate {
 
     @objc private func selectPanel(_ item: NSToolbarItem) {
         selection.showsSignals = item.itemIdentifier == signalsPanel
+        toolbar?.selectedItemIdentifier = item.itemIdentifier
     }
 
     private var minimumFrameSize: NSSize?

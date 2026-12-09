@@ -16,10 +16,13 @@ final class SettingsWindowTests: XCTestCase {
         let items = try XCTUnwrap(window.toolbar?.items)
         let signals = try XCTUnwrap(items.first { $0.label == "Сигналы" })
         let program = try XCTUnwrap(items.first { $0.label == "Расписание" })
+        XCTAssertEqual(window.toolbar?.selectedItemIdentifier, program.itemIdentifier)
         XCTAssertTrue(application.sendAction(try XCTUnwrap(signals.action), to: signals.target, from: signals))
         XCTAssertTrue(window.selection.showsSignals)
+        XCTAssertEqual(window.toolbar?.selectedItemIdentifier, signals.itemIdentifier)
         XCTAssertEqual(window.frame.height, initialHeight)
         XCTAssertTrue(application.sendAction(try XCTUnwrap(program.action), to: program.target, from: program))
+        XCTAssertEqual(window.toolbar?.selectedItemIdentifier, program.itemIdentifier)
         XCTAssertTrue(window.contentView is NSHostingView<SettingsPreviewView>)
     }
 

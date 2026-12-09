@@ -6,6 +6,7 @@ struct SettingsPreviewView: View {
     @State private var draft: DailyProgramDraft
     @State private var morningNotifications: Bool
     @ObservedObject private var selection: SettingsPanelSelection
+    @State private var confirmsClosing = false
     @State private var saveError: String?
     private let coordinator: SessionCoordinator
     private let close: () -> Void
@@ -27,45 +28,66 @@ struct SettingsPreviewView: View {
 
     var body: some View {
         let options = coordinator.projectLongBreakOptions(draft.optionsRequest)
-        return DailyProgramView(
+        let form = DailyProgramView(
             draft: $draft, endTime: endTime,
             breakOptions: options,
             rules: coordinator.dailyProgramRules,
             morningNotifications: $morningNotifications, showsSignals: selection.showsSignals,
             saveError: saveError,
-            save: {
-                saveError = save(draft.settings, morningNotifications: morningNotifications)
-            },
-            cancel: {
-                draft = DailyProgramDraft(settings: coordinator.programSettings)
-                morningNotifications = coordinator.morningNotificationsEnabled
-                saveError = nil
-                cancelEditing()
-            }
+            save: saveDraft,
+            cancel: discardDraft
         )
-        .onAppear { draft.reconcileBreakSelection(with: options) }
-        .onChange(of: options) { snapshot in
-            draft.reconcileBreakSelection(with: snapshot)
-        }
-        .onChange(of: draft.startMinutes) { value in
-            logChange("Начало дня", value: formattedTime(value))
-        }
-        .onChange(of: draft.dayHours) { value in
-            logChange("Длительность дня", value: "\(value) ч")
-        }
-        .onChange(of: draft.focusMinutes) { value in
-            logChange("Фокусирование", value: "\(value) мин")
-        }
-        .onChange(of: draft.restMinutes) { value in
-            logChange("Отдых", value: "\(value) мин")
-        }
-        .onChange(of: draft.longBreakMinutes) { value in
-            logChange("Длинный перерыв", value: "\(value) мин")
-        }
-        .onChange(of: draft.longBreakAfter) { value in
-            let description = value.map { "после фокусирования №\($0)" } ?? "не выбран"
-            logChange("Начало длинного перерыва", value: description)
-        }
+        return
+            form
+            .onExitCommand {
+                if draft.settings != coordinator.programSettings
+                    || morningNotifications != coordinator.morningNotificationsEnabled
+                {
+                    confirmsClosing = true
+                } else {
+                    discardDraft()
+                }
+            }
+            .alert("Сохранить изменения?", isPresented: $confirmsClosing) {
+                Button("Сохранить", action: saveDraft)
+                    .disabled(!form.isSaveEnabled)
+                Button("Отменить изменения", role: .destructive, action: discardDraft)
+                Button("Продолжить редактирование", role: .cancel) {}
+            }
+            .onAppear { draft.reconcileBreakSelection(with: options) }
+            .onChange(of: options) { snapshot in
+                draft.reconcileBreakSelection(with: snapshot)
+            }
+            .onChange(of: draft.startMinutes) { value in
+                logChange("Начало дня", value: formattedTime(value))
+            }
+            .onChange(of: draft.dayHours) { value in
+                logChange("Длительность дня", value: "\(value) ч")
+            }
+            .onChange(of: draft.focusMinutes) { value in
+                logChange("Фокусирование", value: "\(value) мин")
+            }
+            .onChange(of: draft.restMinutes) { value in
+                logChange("Отдых", value: "\(value) мин")
+            }
+            .onChange(of: draft.longBreakMinutes) { value in
+                logChange("Длинный перерыв", value: "\(value) мин")
+            }
+            .onChange(of: draft.longBreakAfter) { value in
+                let description = value.map { "после фокусирования №\($0)" } ?? "не выбран"
+                logChange("Начало длинного перерыва", value: description)
+            }
+    }
+
+    private func saveDraft() {
+        saveError = save(draft.settings, morningNotifications: morningNotifications)
+    }
+
+    private func discardDraft() {
+        draft = DailyProgramDraft(settings: coordinator.programSettings)
+        morningNotifications = coordinator.morningNotificationsEnabled
+        saveError = nil
+        cancelEditing()
     }
 
     private var endTime: String {
