@@ -24,6 +24,24 @@ public final class MacIntegration: NSObject, MacIntegrating {
         super.init()
     }
 
+    public static func makeRestWindow() -> NSPanel {
+        let panel = NSPanel(
+            contentRect: NSRect(x: 0, y: 0, width: 420, height: 240),
+            styleMask: [.titled, .nonactivatingPanel],
+            backing: .buffered,
+            defer: false
+        )
+        panel.title = "Workday Rhythm"
+        panel.isReleasedWhenClosed = false
+        panel.hidesOnDeactivate = false
+        panel.center()
+        return panel
+    }
+
+    public func playIntervalSound() {
+        NSSound.beep()
+    }
+
     public func startObserving(_ handler: @escaping (MacSystemEvent) -> Void) {
         stopObserving()
         eventHandler = handler

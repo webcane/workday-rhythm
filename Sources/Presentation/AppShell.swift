@@ -5,6 +5,9 @@ import SwiftUI
 /// Оболочка приложения; правила сессии остаются за границей координатора.
 @MainActor
 public final class AppShell: NSObject, NSApplicationDelegate, NSMenuDelegate {
+    private let makeRestWindow: (() -> NSPanel)?
+    private var restWindow: NSPanel?
+    private var restWasShown = false
     private let coordinator: SessionCoordinator
     private var statusItem: NSStatusItem?
     private var settingsWindow: NSWindow?
@@ -12,7 +15,7 @@ public final class AppShell: NSObject, NSApplicationDelegate, NSMenuDelegate {
     private let timerArtwork = MenuBarTimerArtwork()
     private lazy var timerRefresh = MenuBarTimerRefresh { [weak self] in
         guard let self else { return }
-        self.updateStatusItem(with: self.coordinator.status)
+        self.refresh(with: self.coordinator.status)
     }
     private lazy var menuCommands = MenuCommands(
         showSettings: { [weak self] in self?.showSettings() },
@@ -23,7 +26,8 @@ public final class AppShell: NSObject, NSApplicationDelegate, NSMenuDelegate {
         continueAfterRest: { [weak self] in self?.coordinator.continueAfterRest() }
     )
 
-    public init(coordinator: SessionCoordinator) {
+    public init(coordinator: SessionCoordinator, makeRestWindow: (() -> NSPanel)? = nil) {
+        self.makeRestWindow = makeRestWindow
         self.coordinator = coordinator
         super.init()
     }
@@ -37,7 +41,7 @@ public final class AppShell: NSObject, NSApplicationDelegate, NSMenuDelegate {
         statusItem = item
         self.menu = menu
         coordinator.onStatusChange = { [weak self] status in
-            self?.updateStatusItem(with: status)
+            self?.refresh(with: status)
         }
         updateStatusItem(with: coordinator.status)
         rebuildMenu()
@@ -48,6 +52,7 @@ public final class AppShell: NSObject, NSApplicationDelegate, NSMenuDelegate {
     }
 
     public func applicationWillTerminate(_ notification: Notification) {
+        restWindow?.orderOut(nil)
         timerRefresh.stop()
         coordinator.onStatusChange = nil
         coordinator.stopSession()
@@ -108,6 +113,49 @@ public final class AppShell: NSObject, NSApplicationDelegate, NSMenuDelegate {
         settings.target = menuCommands
         let quit = menu.addItem(withTitle: "Выход", action: #selector(MenuCommands.quit), keyEquivalent: "q")
         quit.target = menuCommands
+    }
+
+    private func refresh(with status: SessionStatus) {
+        updateStatusItem(with: status)
+        guard let makeRestWindow else { return }
+        let waiting = status.stage == .awaitingConfirmation
+        guard status.stage == .rest || (waiting && coordinator.completedRest) else {
+            restWindow?.orderOut(nil)
+            restWasShown = false
+            return
+        }
+        let panel = restWindow ?? makeRestWindow()
+        restWindow = panel
+        let isBreak =
+            status.restNumber == coordinator.programSettings.longBreakAfter
+            && status.restNumber != nil
+        let seconds = Int(ceil(status.remainingSeconds ?? 0))
+        let title = waiting ? "Отдых завершён" : (isBreak ? "Перерыв" : "Отдых")
+        panel.contentView = NSHostingView(
+            rootView:
+                VStack(spacing: 16) {
+                    Text(title).font(.title)
+                    Text(String(format: "%02d:%02d", seconds / 60, seconds % 60))
+                        .font(.largeTitle.monospacedDigit())
+                    if !waiting {
+                        Text("Время передохнуть. Встаньте, потянитесь или посмотрите вдаль.")
+                        if isBreak {
+                            Text("Это хорошее время для обеденного перерыва")
+                        }
+                    }
+                    Button("Начать концентрацию") { [weak self] in
+                        self?.coordinator.continueAfterRest()
+                    }
+                    .disabled(!waiting)
+                }
+                .multilineTextAlignment(.center)
+                .padding(24)
+                .frame(width: 420, height: 240)
+        )
+        if !restWasShown {
+            restWasShown = true
+            panel.orderFrontRegardless()
+        }
     }
 
     private func updateStatusItem(with status: SessionStatus) {

@@ -8,6 +8,27 @@ import XCTest
 
 @MainActor
 final class SessionCoordinatorTests: XCTestCase {
+    func testPlaysOnceAtEachIntervalBoundary() throws {
+        let environment = makeEnvironment()
+        var soundCount = 0
+        let coordinator = environment.coordinator(playIntervalSound: { soundCount += 1 })
+        try coordinator.saveProgram(program(focusMinutes: 40))
+        coordinator.startDay()
+        XCTAssertEqual(soundCount, 0)
+
+        environment.time.advance(minutes: 40)
+        environment.integration.emit(.wake)
+        environment.integration.emit(.activity)
+        XCTAssertEqual(coordinator.status.stage, .rest)
+        XCTAssertEqual(soundCount, 1)
+
+        environment.time.advance(minutes: 20)
+        environment.integration.emit(.wake)
+        environment.integration.emit(.activity)
+        XCTAssertEqual(coordinator.status.stage, .awaitingConfirmation)
+        XCTAssertEqual(soundCount, 2)
+    }
+
     func testLongBreakOptionsAreIndependentOfSessionState() throws {
         let environment = makeEnvironment()
         let coordinator = environment.coordinator()
@@ -91,7 +112,7 @@ final class SessionCoordinatorTests: XCTestCase {
     func testSaveAndBoundaryAreSerializedAndStaleBoundaryDoesNotDuplicateSignal() throws {
         let environment = makeEnvironment()
         var signals: [SessionSignal] = []
-        let coordinator = environment.coordinator { signals.append($0) }
+        let coordinator = environment.coordinator(signalHandler: { signals.append($0) })
         coordinator.startDay()
         let staleBoundary = environment.integration.boundaryHandler
         XCTAssertNotNil(staleBoundary)
@@ -109,7 +130,7 @@ final class SessionCoordinatorTests: XCTestCase {
     func testRepeatedWakeProducesOneCurrentSignal() throws {
         let environment = makeEnvironment()
         var signals: [SessionSignal] = []
-        let coordinator = environment.coordinator { signals.append($0) }
+        let coordinator = environment.coordinator(signalHandler: { signals.append($0) })
         coordinator.startDay()
         environment.time.advance(minutes: 75)
 
@@ -124,7 +145,7 @@ final class SessionCoordinatorTests: XCTestCase {
         for boundaryFirst in [false, true] {
             let environment = makeEnvironment()
             var signals: [SessionSignal] = []
-            let coordinator = environment.coordinator { signals.append($0) }
+            let coordinator = environment.coordinator(signalHandler: { signals.append($0) })
             coordinator.startDay()
             let boundary = try XCTUnwrap(environment.integration.boundaryHandler)
             environment.time.advance(minutes: 40)
@@ -142,7 +163,7 @@ final class SessionCoordinatorTests: XCTestCase {
     func testOverdueSaveAndRepeatedCommandsScheduleOnlyCurrentStage() throws {
         let environment = makeEnvironment()
         var signals: [SessionSignal] = []
-        let coordinator = environment.coordinator { signals.append($0) }
+        let coordinator = environment.coordinator(signalHandler: { signals.append($0) })
         coordinator.startDay()
         coordinator.startDay()
         let overdue = try XCTUnwrap(environment.integration.boundaryHandler)
@@ -236,7 +257,7 @@ final class SessionCoordinatorTests: XCTestCase {
         let environment = makeEnvironment()
         var signals: [SessionSignal] = []
         var updates: [SessionStatus] = []
-        let coordinator = environment.coordinator { signals.append($0) }
+        let coordinator = environment.coordinator(signalHandler: { signals.append($0) })
         coordinator.onStatusChange = { updates.append($0) }
 
         coordinator.startDay()
@@ -257,7 +278,7 @@ final class SessionCoordinatorTests: XCTestCase {
         let environment = makeEnvironment()
         var signals: [SessionSignal] = []
         var updates: [SessionStage] = []
-        let coordinator = environment.coordinator { signals.append($0) }
+        let coordinator = environment.coordinator(signalHandler: { signals.append($0) })
         coordinator.onStatusChange = { updates.append($0.stage) }
         coordinator.startDay()
         environment.time.advance(minutes: 41)
@@ -350,7 +371,7 @@ final class SessionCoordinatorTests: XCTestCase {
     func testInvalidSaveDuringFocusDoesNotChangeSessionStorageOrSignals() throws {
         let environment = makeEnvironment()
         var signals: [SessionSignal] = []
-        let coordinator = environment.coordinator { signals.append($0) }
+        let coordinator = environment.coordinator(signalHandler: { signals.append($0) })
         coordinator.startDay()
         environment.time.advance(minutes: 10)
         let original = coordinator.status
@@ -368,7 +389,7 @@ final class SessionCoordinatorTests: XCTestCase {
     func testCallbackAfterStopCannotRestartSession() throws {
         let environment = makeEnvironment()
         var signals: [SessionSignal] = []
-        let coordinator = environment.coordinator { signals.append($0) }
+        let coordinator = environment.coordinator(signalHandler: { signals.append($0) })
         coordinator.startDay()
         let callback = try XCTUnwrap(environment.integration.boundaryHandler)
         coordinator.stopSession()
@@ -420,6 +441,7 @@ private struct Environment {
     let calendar: Calendar
 
     func coordinator(
+        playIntervalSound: @escaping () -> Void = {},
         signalHandler: @escaping (SessionSignal) -> Void = { _ in }
     ) -> SessionCoordinator {
         SessionCoordinator(
@@ -427,6 +449,7 @@ private struct Environment {
             integration: integration,
             timeSource: time,
             calendarProvider: { calendar },
+            playIntervalSound: playIntervalSound,
             signalHandler: signalHandler
         )
     }

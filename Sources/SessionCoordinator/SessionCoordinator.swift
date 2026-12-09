@@ -14,10 +14,13 @@ public final class SessionCoordinator {
     private let integration: any MacIntegrating
     private let timeSource: any SystemTimeProviding
     private let calendarProvider: () -> Calendar
+    private let playIntervalSound: () -> Void
     private let signalHandler: (SessionSignal) -> Void
     private let log: (String) -> Void
 
     /// Получает снимок после обработки события; чтение status само не отправляет уведомлений.
+    public private(set) var completedRest = false
+
     public var onStatusChange: ((SessionStatus) -> Void)?
 
     public var status: SessionStatus {
@@ -81,6 +84,7 @@ public final class SessionCoordinator {
         integration: any MacIntegrating,
         timeSource: any SystemTimeProviding = MacSystemTimeSource(),
         calendarProvider: @escaping () -> Calendar = { .autoupdatingCurrent },
+        playIntervalSound: @escaping () -> Void = {},
         signalHandler: @escaping (SessionSignal) -> Void = { _ in },
         log: @escaping (String) -> Void = { print($0) }
     ) {
@@ -89,6 +93,7 @@ public final class SessionCoordinator {
         self.integration = integration
         self.timeSource = timeSource
         self.calendarProvider = calendarProvider
+        self.playIntervalSound = playIntervalSound
         self.signalHandler = signalHandler
         self.log = log
         integration.startObserving { [weak self] event in
@@ -185,6 +190,7 @@ public final class SessionCoordinator {
     }
 
     private func finishUpdate() {
+        if status.stage != .awaitingConfirmation { completedRest = false }
         rescheduleBoundary()
         onStatusChange?(status)
     }
@@ -210,8 +216,11 @@ public final class SessionCoordinator {
         guard let effect = effects.last else { return }
         switch effect {
         case .focusCompleted(let number):
+            playIntervalSound()
             signalHandler(.focusCompleted(number: number))
         case .restCompleted(let number):
+            completedRest = true
+            playIntervalSound()
             signalHandler(.restCompleted(number: number))
         case .dayFinished:
             signalHandler(.dayFinished)
