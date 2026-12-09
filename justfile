@@ -21,7 +21,10 @@ build: _package
 test: _package
     ./scripts/swift.sh test
 
-run: _package
-    ./scripts/swift.sh run WorkdayRhythmApp
+app: _package
+    sh ./scripts/build-app.sh
+
+run: app
+    open '.build/Workday Rhythm.app'
 
 check: lint names build test

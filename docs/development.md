@@ -29,7 +29,7 @@ just check
 just run
 ```
 
-`just dump-package` печатает разобранный manifest пакета. `just check` последовательно выполняет строгий `swift-format` lint, проверку имён Swift-файлов, сборку и XCTest. Команда ничего не исправляет и останавливается при первой ошибке. Для автоматического исправления форматирования используйте `just fmt`, затем повторите `just check`. Отдельные рецепты `just lint`, `just names`, `just dump-package`, `just build`, `just test` и `just run` удобны при локальной работе. `just run` запускает приложение из исходников: эквивалент `./scripts/swift.sh run WorkdayRhythmApp`. `just` используется только локально; CI запускает эти проверки прямыми командами `swift format lint --strict --recursive Package.swift Sources Tests`, `./scripts/check-names.sh`, `swift build` и `swift test`.
+`just dump-package` печатает разобранный manifest пакета. `just check` последовательно выполняет строгий `swift-format` lint, проверку имён Swift-файлов, сборку и XCTest. Команда ничего не исправляет и останавливается при первой ошибке. Для автоматического исправления форматирования используйте `just fmt`, затем повторите `just check`. `just app` собирает локальный `.build/Workday Rhythm.app` с постоянным идентификатором и ad-hoc подписью. `just run` собирает этот bundle и открывает его через Launch Services. `just` используется только локально; CI запускает проверки прямыми командами `swift format lint --strict --recursive Package.swift Sources Tests`, `./scripts/check-names.sh`, `swift build` и `swift test`.
 
 Скрипт запускает Swift из выбранного Xcode. Если `xcode-select -p` указывает на Command Line Tools, он использует `/Applications/Xcode.app/Contents/Developer` только для текущей команды. Явный `DEVELOPER_DIR` имеет приоритет; для Xcode в другом каталоге задайте его самостоятельно. Скрипт не меняет глобальные настройки.
 
@@ -49,7 +49,7 @@ swift test
 DEVELOPER_DIR=/Applications/Xcode.app/Contents/Developer swift test
 ```
 
-Запуск приложения требует графического сеанса macOS. Команда `swift run` запускает процесс разработки без релизного `.app`: упаковка, подпись, установка и автозапуск не входят в каркас.
+Запуск приложения требует графического сеанса macOS. Локальный bundle предназначен для разработки; релизная дистрибуция, установка и автозапуск не входят в каркас. Для системных уведомлений используйте `just run`, а не непосредственный запуск исполняемого файла SwiftPM.
 
 Скрипт `scripts/swift.sh`, который вызывают рецепты `just`, сам размещает кеши сборки и
 тестов во временном каталоге и отключает sandbox SwiftPM для команд `build`, `test` и `run`.
