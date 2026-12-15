@@ -15,11 +15,16 @@ final class SettingsWindowTests: XCTestCase {
         let initialHeight = window.frame.height
         let items = try XCTUnwrap(window.toolbar?.items)
         let signals = try XCTUnwrap(items.first { $0.label == "Сигналы" })
+        let ranges = try XCTUnwrap(items.first { $0.label == "Диапазоны" })
         let program = try XCTUnwrap(items.first { $0.label == "Расписание" })
         XCTAssertEqual(window.toolbar?.selectedItemIdentifier, program.itemIdentifier)
         XCTAssertTrue(application.sendAction(try XCTUnwrap(signals.action), to: signals.target, from: signals))
-        XCTAssertTrue(window.selection.showsSignals)
+        XCTAssertEqual(window.selection.panel, .signals)
         XCTAssertEqual(window.toolbar?.selectedItemIdentifier, signals.itemIdentifier)
+        XCTAssertEqual(window.frame.height, initialHeight)
+        XCTAssertTrue(application.sendAction(try XCTUnwrap(ranges.action), to: ranges.target, from: ranges))
+        XCTAssertEqual(window.selection.panel, .ranges)
+        XCTAssertEqual(window.toolbar?.selectedItemIdentifier, ranges.itemIdentifier)
         XCTAssertEqual(window.frame.height, initialHeight)
         XCTAssertTrue(application.sendAction(try XCTUnwrap(program.action), to: program.target, from: program))
         XCTAssertEqual(window.toolbar?.selectedItemIdentifier, program.itemIdentifier)
@@ -98,6 +103,36 @@ final class SettingsWindowTests: XCTestCase {
         XCTAssertEqual(window.frame.width, originalSize.width, accuracy: 0.5)
         XCTAssertEqual(window.frame.height, originalSize.height, accuracy: 0.5)
         XCTAssertGreaterThanOrEqual(window.frame.width, 720)
+    }
+
+    @MainActor
+    func testAllPanelsAndActionsFitAtMinimumAreaWithTwoAssignments() throws {
+        let application = NSApplication.shared
+        let suite = "SettingsWindowTests.\(UUID())"
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let coordinator = SessionCoordinator(
+            settings: SettingsStore(defaults: defaults), integration: TestMacIntegration())
+        try coordinator.saveSettings(
+            .init(
+                startMinutes: 540, dayHours: 8, focusMinutes: 40, restMinutes: 20,
+                longBreakMinutes: 60, longBreakAfter: 2,
+                otherOverrides: [.init(afterFocusNumber: 4, durationMinutes: 40)]),
+            rules: coordinator.dailyProgramRules, morningNotifications: false)
+        let window = AppShell.makeSettingsWindow(coordinator: coordinator)
+        let visibleFrame = NSRect(x: 0, y: 0, width: 800, height: 600)
+        window.updateSizeLimits(screenFrame: visibleFrame)
+        let content = try XCTUnwrap(window.contentView)
+        let toolbar = try XCTUnwrap(window.toolbar)
+        XCTAssertEqual(toolbar.items.map(\.label), ["Расписание", "Диапазоны", "Сигналы"])
+        for tab in toolbar.items {
+            XCTAssertTrue(application.sendAction(try XCTUnwrap(tab.action), to: tab.target, from: tab))
+            content.layoutSubtreeIfNeeded()
+            XCTAssertEqual(toolbar.selectedItemIdentifier, tab.itemIdentifier)
+            XCTAssertLessThanOrEqual(content.fittingSize.height, content.bounds.height + 0.5, tab.label)
+            XCTAssertLessThanOrEqual(content.fittingSize.width, content.bounds.width + 0.5, tab.label)
+            XCTAssertTrue(visibleFrame.contains(window.frame))
+        }
     }
 
     @MainActor

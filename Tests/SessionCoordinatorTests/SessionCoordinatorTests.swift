@@ -580,6 +580,39 @@ final class SessionCoordinatorTests: XCTestCase {
         XCTAssertTrue(signals.isEmpty)
     }
 
+    func testConfiguredMinuteCycleAppliesDuringFocusAndRejectsInvalidDraft() throws {
+        let environment = makeEnvironment()
+        let coordinator = environment.coordinator()
+        let standard = SessionCoordinator.defaultDailyProgramRules
+        let rules = DailyProgramRulesSnapshot(
+            start: standard.startMinutes, focus: .init(range: 1...120, step: 1),
+            rest: .init(range: 1...35, step: 1), restOverride: standard.restOverrideScale)
+        let short = DailyProgramSettings(
+            startMinutes: 540, dayHours: 8, focusMinutes: 1, restMinutes: 1,
+            longBreakMinutes: 60, longBreakAfter: nil)
+        coordinator.startDay()
+        try coordinator.saveSettings(short, rules: rules, morningNotifications: false)
+        XCTAssertEqual(coordinator.dailyProgramRules, rules)
+        XCTAssertEqual(coordinator.status.remainingSeconds, 60)
+        XCTAssertThrowsError(try coordinator.saveSettings(short, rules: standard, morningNotifications: true))
+        XCTAssertEqual(coordinator.programSettings, short)
+        XCTAssertFalse(coordinator.morningNotificationsEnabled)
+        XCTAssertEqual(coordinator.status.remainingSeconds, 60)
+
+        environment.time.advance(seconds: 59)
+        environment.integration.emit(.wake)
+        XCTAssertEqual(coordinator.status.stage, .focus)
+        environment.time.advance(seconds: 1)
+        try XCTUnwrap(environment.integration.boundaryHandler)()
+        XCTAssertEqual(coordinator.status.stage, .rest)
+        environment.time.advance(seconds: 59)
+        environment.integration.emit(.wake)
+        XCTAssertEqual(coordinator.status.stage, .rest)
+        environment.time.advance(seconds: 1)
+        try XCTUnwrap(environment.integration.boundaryHandler)()
+        XCTAssertEqual(coordinator.status.stage, .awaitingConfirmation)
+    }
+
     private func makeEnvironment() -> Environment {
         var calendar = Calendar(identifier: .gregorian)
         calendar.timeZone = TimeZone(secondsFromGMT: 0)!
@@ -655,7 +688,11 @@ private final class FakeTimeSource: SystemTimeProviding {
     }
 
     func advance(minutes: Int) {
-        let seconds = TimeInterval(minutes * 60)
+        advance(seconds: minutes * 60)
+    }
+
+    func advance(seconds: Int) {
+        let seconds = TimeInterval(seconds)
         date = date.addingTimeInterval(seconds)
         elapsedSeconds += seconds
     }

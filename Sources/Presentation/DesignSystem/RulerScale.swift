@@ -10,10 +10,6 @@ struct RulerScale: Equatable {
         case longBreak
     }
 
-    private enum Metrics {
-        static let durationStep = 5
-    }
-
     let range: ClosedRange<Int>
     let step: Int
     private let kind: Kind
@@ -29,15 +25,15 @@ struct RulerScale: Equatable {
     }
 
     static func focus(for rules: DailyProgramRulesSnapshot) -> Self {
-        Self(kind: .focus, range: rules.focusDurationMinutes, step: Metrics.durationStep)
+        Self(kind: .focus, range: rules.focusDurationMinutes, step: rules.focusScale.step)
     }
 
     static func rest(for rules: DailyProgramRulesSnapshot) -> Self {
-        Self(kind: .rest, range: rules.restDurationMinutes, step: Metrics.durationStep)
+        Self(kind: .rest, range: rules.restDurationMinutes, step: rules.restScale.step)
     }
 
     static func longBreak(for rules: DailyProgramRulesSnapshot) -> Self {
-        Self(kind: .longBreak, range: rules.restOverrideDurationMinutes, step: Metrics.durationStep)
+        Self(kind: .longBreak, range: rules.restOverrideDurationMinutes, step: rules.restOverrideScale.step)
     }
 
     static func all(for rules: DailyProgramRulesSnapshot) -> [Self] {
@@ -48,6 +44,17 @@ struct RulerScale: Equatable {
         self.kind = kind
         self.range = range
         self.step = step
+    }
+
+    func limited(from minimum: Int = 0, to maximum: Int) -> Self? {
+        let lower = max(minimum, range.lowerBound)
+        let upper = min(maximum, range.upperBound)
+        guard lower <= upper else { return nil }
+        let offset = (lower - range.lowerBound) % step
+        let first = offset == 0 ? lower : lower + (step - offset)
+        let last = upper - (upper - range.lowerBound) % step
+        guard first <= last else { return nil }
+        return Self(kind: kind, range: first...last, step: step)
     }
 
     var values: [Int] { Array(stride(from: range.lowerBound, through: range.upperBound, by: step)) }
@@ -80,6 +87,7 @@ struct RulerScale: Equatable {
     }
 
     func displayValues(around value: Int, visibleSteps: Int) -> [Int] {
+        guard step <= 1440 else { return values }
         let center = values[nearestIndex(to: value)]
         let count = min(max(visibleSteps, 1), 200)
         let lower = kind == .startTime ? max(0, center - count * step) : center - count * step
@@ -103,6 +111,10 @@ struct RulerScale: Equatable {
     }
 
     func steppedValue(from value: Int, by direction: Int) -> Int {
+        if !contains(value) {
+            let candidates = values
+            return (direction > 0 ? candidates.first { $0 > value } : candidates.last { $0 < value }) ?? value
+        }
         let index = min(max(nearestIndex(to: value) + direction.signum(), 0), values.count - 1)
         return values[index]
     }

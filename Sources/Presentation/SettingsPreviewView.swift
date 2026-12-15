@@ -4,6 +4,7 @@ import SwiftUI
 /// Редактируемая панель параметров рабочего дня.
 struct SettingsPreviewView: View {
     @State private var draft: DailyProgramDraft
+    @State private var ranges: RangeSettingsDraft
     @State private var morningNotifications: Bool
     @ObservedObject private var selection: SettingsPanelSelection
     @State private var confirmsClosing = false
@@ -21,18 +22,26 @@ struct SettingsPreviewView: View {
         self.coordinator = coordinator
         self.close = close
         self.selection = selection
+        _ranges = State(initialValue: RangeSettingsDraft(rules: coordinator.dailyProgramRules))
         _morningNotifications = State(initialValue: coordinator.morningNotificationsEnabled)
         self.log = log
         _draft = State(initialValue: DailyProgramDraft(settings: coordinator.programSettings))
     }
 
     var body: some View {
-        let options = coordinator.projectLongBreakOptions(draft.optionsRequest)
+        let options = coordinator.projectLongBreakOptions(draft.optionsRequest, rules: ranges.rules)
+        let secondOptions = draft.secondOptionsRequest.map {
+            coordinator.projectLongBreakOptions($0, rules: ranges.rules)
+        }
         let form = DailyProgramView(
             draft: $draft, endTime: endTime,
             breakOptions: options,
-            rules: coordinator.dailyProgramRules,
-            morningNotifications: $morningNotifications, showsSignals: selection.showsSignals,
+            secondBreakOptions: secondOptions,
+            rules: ranges.rules,
+            morningNotifications: $morningNotifications, showsSignals: selection.panel == .signals,
+            ranges: $ranges, showsRanges: selection.panel == .ranges,
+            scheduleError: scheduleError, validatesScheduleExternally: true,
+            isSaveAvailable: !ranges.hasErrors,
             saveError: saveError,
             save: saveDraft,
             cancel: discardDraft
@@ -41,6 +50,7 @@ struct SettingsPreviewView: View {
             form
             .onExitCommand {
                 if draft.settings != coordinator.programSettings
+                    || ranges != RangeSettingsDraft(rules: coordinator.dailyProgramRules)
                     || morningNotifications != coordinator.morningNotificationsEnabled
                 {
                     confirmsClosing = true
@@ -58,9 +68,14 @@ struct SettingsPreviewView: View {
                     }
                 )
             }
-            .onAppear { draft.reconcileBreakSelection(with: options) }
+            .onAppear {
+                reconcileBreaks(first: options, second: secondOptions)
+            }
             .onChange(of: options) { snapshot in
-                draft.reconcileBreakSelection(with: snapshot)
+                reconcileBreaks(first: snapshot, second: secondOptions)
+            }
+            .onChange(of: secondOptions) { snapshot in
+                reconcileBreaks(first: options, second: snapshot)
             }
             .onChange(of: draft.startMinutes) { value in
                 logChange("Начало дня", value: formattedTime(value))
@@ -84,10 +99,12 @@ struct SettingsPreviewView: View {
     }
 
     private func saveDraft() {
-        saveError = save(draft.settings, morningNotifications: morningNotifications)
+        guard !ranges.hasErrors, scheduleError == nil else { return }
+        saveError = save(draft.settings, morningNotifications: morningNotifications, rules: ranges.rules)
     }
 
     private func discardDraft() {
+        ranges = RangeSettingsDraft(rules: coordinator.dailyProgramRules)
         draft = DailyProgramDraft(settings: coordinator.programSettings)
         morningNotifications = coordinator.morningNotificationsEnabled
         saveError = nil
@@ -95,20 +112,30 @@ struct SettingsPreviewView: View {
     }
 
     private var endTime: String {
-        let minutes =
-            draft.startMinutes + draft.dayHours * 60
-            + (draft.longBreakAfter == nil ? 0 : draft.longBreakMinutes - draft.restMinutes)
-        return String(format: "%02d:%02d", (minutes / 60) % 24, minutes % 60)
+        guard let end = draft.settings.planningWindow?.end, end > draft.startMinutes else { return "—" }
+        return formattedTime(min(end, 1440))
     }
 
-    func save(_ settings: DailyProgramSettings, morningNotifications: Bool? = nil) -> String? {
+    private func reconcileBreaks(first: LongBreakOptionsSnapshot, second: LongBreakOptionsSnapshot?) {
+        if first.errorMessage == nil { draft.reconcileBreakSelection(with: first) }
+        if let second, second.errorMessage == nil { draft.reconcileSecondBreak(with: second) }
+    }
+
+    private var scheduleError: String? {
+        if draft.requiresBreakPosition || draft.requiresSecondBreakPosition {
+            return "Выберите допустимое начало перерыва или удалите перерыв."
+        }
+        return coordinator.scheduleError(for: draft.settings, rules: ranges.rules)
+    }
+
+    func save(
+        _ settings: DailyProgramSettings, morningNotifications: Bool? = nil,
+        rules: DailyProgramRulesSnapshot? = nil
+    ) -> String? {
         do {
-            if settings != coordinator.programSettings {
-                try coordinator.saveProgram(settings)
-            }
-            if let morningNotifications, morningNotifications != coordinator.morningNotificationsEnabled {
-                try coordinator.saveMorningNotificationPreference(morningNotifications)
-            }
+            try coordinator.saveSettings(
+                settings, rules: rules ?? coordinator.dailyProgramRules,
+                morningNotifications: morningNotifications ?? coordinator.morningNotificationsEnabled)
             log("[Настройки] Сохранено: \(programDescription(settings))")
             close()
             return nil

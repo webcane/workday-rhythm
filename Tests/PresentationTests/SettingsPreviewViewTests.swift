@@ -112,6 +112,83 @@ final class SettingsPreviewViewTests: XCTestCase {
         XCTAssertEqual(store.loadProgram(), original)
     }
 
+    func testRangeDraftRetainsLastValidRuleAndSharedSaveRestoresDefaultsAfterCorrection() throws {
+        let context = makeContext()
+        defer { context.defaults.removePersistentDomain(forName: context.suiteName) }
+        let coordinator = context.coordinator
+        let selection = SettingsPanelSelection()
+        let view = SettingsPreviewView(coordinator: coordinator, selection: selection, close: {})
+        var ranges = RangeSettingsDraft(rules: coordinator.dailyProgramRules)
+        ranges.rows[1].step = "0"
+        ranges.rows[1].updateScale()
+        XCTAssertTrue(ranges.hasErrors)
+        XCTAssertEqual(ranges.rules.focusScale.step, 5)
+        for index in [1, 2] {
+            ranges.rows[index].minimum = "1"
+            ranges.rows[index].step = "1"
+            ranges.rows[index].updateScale()
+        }
+        selection.panel = .ranges
+        selection.panel = .schedule
+        XCTAssertEqual(ranges.rules.focusScale.range.lowerBound, 1)
+        XCTAssertFalse(ranges.hasErrors)
+        view.cancelEditing()
+        XCTAssertEqual(coordinator.dailyProgramRules, SessionCoordinator.defaultDailyProgramRules)
+
+        let short = DailyProgramSettings(
+            startMinutes: 570, dayHours: 8, focusMinutes: 1, restMinutes: 1,
+            longBreakMinutes: 60, longBreakAfter: nil)
+        selection.panel = .signals
+        XCTAssertNil(view.save(short, morningNotifications: true, rules: ranges.rules))
+        XCTAssertEqual(coordinator.programSettings, short)
+        XCTAssertEqual(coordinator.dailyProgramRules.focusScale.step, 1)
+        XCTAssertTrue(coordinator.morningNotificationsEnabled)
+
+        let restored = RangeSettingsDraft(rules: SessionCoordinator.defaultDailyProgramRules)
+        let form = DailyProgramView(
+            draft: .constant(.init(settings: short)), endTime: "17:30", breakOptions: .init(options: []),
+            showsRanges: true, scheduleError: coordinator.scheduleError(for: short, rules: restored.rules),
+            validatesScheduleExternally: true, save: {}, cancel: {})
+        XCTAssertFalse(form.isSaveEnabled)
+        XCTAssertEqual(form.rangeScheduleMessage, "Исправь расписание")
+        XCTAssertEqual(coordinator.programSettings.focusMinutes, 1)
+
+        let corrected = DailyProgramSettings(
+            startMinutes: 570, dayHours: 8, focusMinutes: 40, restMinutes: 20,
+            longBreakMinutes: 60, longBreakAfter: nil)
+        XCTAssertNil(view.save(corrected, morningNotifications: false, rules: restored.rules))
+        XCTAssertEqual(coordinator.programSettings, corrected)
+        XCTAssertEqual(coordinator.dailyProgramRules, SessionCoordinator.defaultDailyProgramRules)
+        XCTAssertFalse(coordinator.morningNotificationsEnabled)
+    }
+
+    func testSecondAssignmentRemainsVisibleAndCanBeCorrected() throws {
+        let context = makeContext()
+        defer { context.defaults.removePersistentDomain(forName: context.suiteName) }
+        let coordinator = context.coordinator
+        let settings = DailyProgramSettings(
+            startMinutes: 540, dayHours: 8, focusMinutes: 40, restMinutes: 20,
+            longBreakMinutes: 60, longBreakAfter: 2,
+            otherOverrides: [.init(afterFocusNumber: 4, durationMinutes: 30)])
+        try coordinator.saveSettings(settings, rules: coordinator.dailyProgramRules, morningNotifications: false)
+
+        var ranges = RangeSettingsDraft(rules: coordinator.dailyProgramRules)
+        ranges.rows[3].minimum = "40"
+        ranges.rows[3].updateScale()
+        var draft = DailyProgramDraft(settings: coordinator.programSettings)
+        XCTAssertNotNil(coordinator.scheduleError(for: draft.settings, rules: ranges.rules))
+        XCTAssertEqual(draft.secondBreakMinutes, 30)
+        XCTAssertEqual(draft.secondBreakAfter, 4)
+
+        draft.secondBreakMinutes = 40
+        let request = try XCTUnwrap(draft.secondOptionsRequest)
+        let options = SessionCoordinator.longBreakOptions(for: request, rules: ranges.rules)
+        draft.reconcileSecondBreak(with: options)
+        XCTAssertEqual(draft.secondBreakAfter, 4)
+        try coordinator.saveSettings(draft.settings, rules: ranges.rules, morningNotifications: false)
+        XCTAssertEqual(coordinator.programSettings.otherOverrides, [.init(afterFocusNumber: 4, durationMinutes: 40)])
+    }
+
     private func makeContext() -> TestContext {
         let suiteName = "SettingsPreviewViewTests.\(UUID().uuidString)"
         let defaults = UserDefaults(suiteName: suiteName)!

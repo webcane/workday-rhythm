@@ -51,16 +51,30 @@ public final class SessionCoordinator {
 
     /// Ограничения формы как независимый от Program снимок.
     public var dailyProgramRules: DailyProgramRulesSnapshot {
-        Self.defaultDailyProgramRules
+        DailyProgramRulesSnapshot(settings.loadConfiguredProgram().rules)
     }
 
     /// Запрос формы через координатор, переданный оболочке приложения.
-    public func projectLongBreakOptions(_ request: LongBreakOptionsRequest) -> LongBreakOptionsSnapshot {
-        Self.longBreakOptions(for: request)
+    public func projectLongBreakOptions(
+        _ request: LongBreakOptionsRequest, rules: DailyProgramRulesSnapshot? = nil
+    ) -> LongBreakOptionsSnapshot {
+        let current = settings.loadConfiguredProgram()
+        return Self.longBreakOptions(
+            for: request, programRules: rules?.programRules ?? current.rules,
+            preserving: current.program, originalRules: current.rules)
     }
 
     /// Синхронный расчёт черновика без изменения настроек и состояния сессии.
-    public static func longBreakOptions(for request: LongBreakOptionsRequest) -> LongBreakOptionsSnapshot {
+    public static func longBreakOptions(
+        for request: LongBreakOptionsRequest, rules: DailyProgramRulesSnapshot? = nil
+    ) -> LongBreakOptionsSnapshot {
+        longBreakOptions(for: request, programRules: rules?.programRules)
+    }
+
+    private nonisolated static func longBreakOptions(
+        for request: LongBreakOptionsRequest, programRules: DailyProgramRules?,
+        preserving original: DailyProgram? = nil, originalRules: DailyProgramRules = .standard
+    ) -> LongBreakOptionsSnapshot {
         do {
             let options = try LongBreakProjection.options(
                 for: .init(
@@ -71,7 +85,8 @@ public final class SessionCoordinator {
                     ], durationMinutes: request.durationMinutes,
                     otherOverrides: request.otherOverrides.map {
                         .init(afterFocusNumber: $0.afterFocusNumber, durationMinutes: $0.durationMinutes)
-                    }))
+                    }, afterFocusNumber: request.afterFocusNumber),
+                rules: programRules, preserving: original, originalRules: originalRules)
             return LongBreakOptionsSnapshot(
                 options: options.map {
                     .init(
@@ -170,13 +185,60 @@ public final class SessionCoordinator {
 
     public func saveProgram(_ program: DailyProgram) throws {
         try settings.saveProgram(program)
+        applySavedProgram(program)
+    }
+
+    private func applySavedProgram(_ program: DailyProgram) {
         process(engine.updateProgram(program, at: currentTime(), calendar: calendarProvider()))
         finishUpdate()
         scheduleMorningCheck()
     }
 
     public func saveProgram(_ values: DailyProgramSettings) throws {
-        try saveProgram(values.makeProgram(preserving: settings.loadProgram().restDurationOverrides))
+        try saveProgram(values.makeProgram(preserving: settings.loadProgram()))
+    }
+
+    public func scheduleError(for values: DailyProgramSettings, rules: DailyProgramRulesSnapshot) -> String? {
+        let current = settings.loadConfiguredProgram()
+        do {
+            _ = try values.makeProgram(
+                preserving: current.program, rules: rules.programRules, originalRules: current.rules)
+            return nil
+        } catch DailyProgram.ValidationError.invalidStartMinutes {
+            return "Выберите начало дня по шкале."
+        } catch DailyProgram.ValidationError.invalidDuration(.focus) {
+            return "Выберите длительность фокусирования по шкале."
+        } catch DailyProgram.ValidationError.invalidDuration(.rest) {
+            return "Выберите длительность отдыха по шкале."
+        } catch DailyProgram.ValidationError.invalidEnd {
+            return "Конец дня должен быть позже его начала."
+        } catch DailyProgram.ValidationError.focusDoesNotFit {
+            return "Фокусирование не помещается до конца дня."
+        } catch DailyProgram.ValidationError.restDoesNotFit {
+            return "Обычный отдых после фокусирования не помещается до конца дня."
+        } catch DailyProgram.ValidationError.unavailableRestOverride(let number) {
+            return "Перерыв после фокусирования №\(number) не помещается в расписание."
+        } catch {
+            return "Исправьте длительность или начало перерыва."
+        }
+    }
+
+    public func saveSettings(
+        _ values: DailyProgramSettings, rules: DailyProgramRulesSnapshot, morningNotifications: Bool
+    ) throws {
+        let current = settings.loadConfiguredProgram()
+        let proposed = rules.programRules
+        let program = try values.makeProgram(preserving: current.program, rules: proposed, originalRules: current.rules)
+        let changedPreference = morningNotificationsEnabled != morningNotifications
+        try settings.saveConfiguredProgram(
+            program, rules: proposed,
+            alerts: .init(morningNotificationsEnabled: morningNotifications))
+        if program != current.program {
+            applySavedProgram(program)
+        } else {
+            scheduleMorningCheck()
+        }
+        if changedPreference { requestMorningPermissionAfterSave(ifEnabled: morningNotifications) }
     }
 
     public func handleSystemEvent(_ event: MacSystemEvent) {
@@ -209,6 +271,10 @@ public final class SessionCoordinator {
     public func saveMorningNotificationPreference(_ enabled: Bool) throws {
         try settings.saveAlertSettings(.init(morningNotificationsEnabled: enabled))
         scheduleMorningCheck()
+        requestMorningPermissionAfterSave(ifEnabled: enabled)
+    }
+
+    private func requestMorningPermissionAfterSave(ifEnabled enabled: Bool) {
         guard enabled else { return }
         Task { [weak self] in
             guard let self else { return }

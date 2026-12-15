@@ -8,6 +8,7 @@ final class SettingsWindow: NSWindow, NSWindowDelegate, NSToolbarDelegate {
 
     private let programPanel = NSToolbarItem.Identifier("settings-program")
     private let signalsPanel = NSToolbarItem.Identifier("settings-signals")
+    private let rangesPanel = NSToolbarItem.Identifier("settings-ranges")
     var onClose: (() -> Void)?
     let selection = SettingsPanelSelection()
 
@@ -19,33 +20,43 @@ final class SettingsWindow: NSWindow, NSWindowDelegate, NSToolbarDelegate {
     }
 
     func toolbarAllowedItemIdentifiers(_ toolbar: NSToolbar) -> [NSToolbarItem.Identifier] {
-        [programPanel, signalsPanel]
+        [programPanel, rangesPanel, signalsPanel]
     }
 
     func toolbarSelectableItemIdentifiers(_ toolbar: NSToolbar) -> [NSToolbarItem.Identifier] {
-        [programPanel, signalsPanel]
+        [programPanel, rangesPanel, signalsPanel]
     }
 
     func toolbarDefaultItemIdentifiers(_ toolbar: NSToolbar) -> [NSToolbarItem.Identifier] {
-        [programPanel, signalsPanel]
+        [programPanel, rangesPanel, signalsPanel]
     }
 
     func toolbar(
         _ toolbar: NSToolbar, itemForItemIdentifier identifier: NSToolbarItem.Identifier,
         willBeInsertedIntoToolbar flag: Bool
     ) -> NSToolbarItem? {
-        guard identifier == programPanel || identifier == signalsPanel else { return nil }
+        let label: String
+        let symbol: String
+        switch identifier {
+        case programPanel: (label, symbol) = ("Расписание", "calendar")
+        case rangesPanel: (label, symbol) = ("Диапазоны", "ruler")
+        case signalsPanel: (label, symbol) = ("Сигналы", "bell")
+        default: return nil
+        }
         let item = NSToolbarItem(itemIdentifier: identifier)
-        let isProgram = identifier == programPanel
-        item.label = isProgram ? "Расписание" : "Сигналы"
-        item.image = NSImage(systemSymbolName: isProgram ? "calendar" : "bell", accessibilityDescription: item.label)
+        item.label = label
+        item.image = NSImage(systemSymbolName: symbol, accessibilityDescription: label)
         item.target = self
         item.action = #selector(selectPanel(_:))
         return item
     }
 
     @objc private func selectPanel(_ item: NSToolbarItem) {
-        selection.showsSignals = item.itemIdentifier == signalsPanel
+        switch item.itemIdentifier {
+        case rangesPanel: selection.panel = .ranges
+        case signalsPanel: selection.panel = .signals
+        default: selection.panel = .schedule
+        }
         toolbar?.selectedItemIdentifier = item.itemIdentifier
     }
 
@@ -123,5 +134,11 @@ final class SettingsWindow: NSWindow, NSWindowDelegate, NSToolbarDelegate {
 
 @MainActor
 final class SettingsPanelSelection: ObservableObject {
-    @Published var showsSignals = false
+    enum Panel {
+        case schedule
+        case ranges
+        case signals
+    }
+
+    @Published var panel: Panel = .schedule
 }

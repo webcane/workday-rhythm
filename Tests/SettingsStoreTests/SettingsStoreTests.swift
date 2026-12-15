@@ -99,6 +99,34 @@ final class SettingsStoreTests: XCTestCase {
         XCTAssertEqual(reloaded.lastStartedDay(), date)
     }
 
+    func testConfiguredProgramReloadAndDamagedRecordFallsBackToLegacy() throws {
+        let defaults = makeDefaults()
+        let store = SettingsStore(defaults: defaults)
+        let legacy = try DailyProgram(
+            startMinutes: 540, dayHours: 8,
+            defaults: [.init(kind: .focus, durationMinutes: 41), .init(kind: .rest, durationMinutes: 20)])
+        try store.saveProgram(legacy)
+        XCTAssertEqual(store.loadConfiguredProgram().rules, .standard)
+        try store.saveConfiguredProgram(legacy, rules: .standard)
+        XCTAssertEqual(SettingsStore(defaults: defaults).loadProgram(), legacy)
+
+        let rules = DailyProgramRules(
+            start: .init(range: 360...720, step: 15), focus: .init(range: 1...120, step: 1),
+            rest: .init(range: 1...35, step: 1), restOverride: .init(range: 20...240, step: 5))
+        let short = try DailyProgram(
+            startMinutes: 360, dayHours: 4,
+            defaults: [.init(kind: .focus, durationMinutes: 1), .init(kind: .rest, durationMinutes: 1)],
+            rules: rules)
+        try store.saveConfiguredProgram(short, rules: rules)
+        let reloaded = SettingsStore(defaults: defaults).loadConfiguredProgram()
+        XCTAssertEqual(reloaded.program, short)
+        XCTAssertEqual(reloaded.rules, rules)
+
+        defaults.set(Data("{}".utf8), forKey: "configuredDailyProgram")
+        XCTAssertEqual(store.loadProgram(), legacy)
+        XCTAssertEqual(store.loadConfiguredProgram().rules, .standard)
+    }
+
     private func makeDefaults() -> UserDefaults {
         let name = "SettingsStoreTests.\(UUID().uuidString)"
         let defaults = UserDefaults(suiteName: name)!

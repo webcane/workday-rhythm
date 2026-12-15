@@ -190,7 +190,10 @@ struct HorizontalRulerPicker: View {
         }
         .buttonStyle(RulerChevronButtonStyle())
         .controlSize(.mini)
-        .disabled(!isEnabled || translation != 0 || scale.steppedValue(from: value, by: direction) == value)
+        .disabled(
+            !isEnabled || translation != 0
+                || scale.steppedValue(from: value, by: direction) == value
+        )
         .help("\(label) на \(scale.step) мин")
         .accessibilityLabel("\(title): \(label.lowercased())")
         .accessibilityValue(scale.formatted(value))

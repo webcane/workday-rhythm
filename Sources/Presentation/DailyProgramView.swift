@@ -7,9 +7,14 @@ struct DailyProgramView: View {
     @State private var isBreakMenuFocused = false
     let endTime: String
     let breakOptions: LongBreakOptionsSnapshot
+    var secondBreakOptions: LongBreakOptionsSnapshot? = nil
     var rules = SessionCoordinator.defaultDailyProgramRules
     var morningNotifications: Binding<Bool>? = nil
     var showsSignals = false
+    var ranges: Binding<RangeSettingsDraft>? = nil
+    var showsRanges = false
+    var scheduleError: String? = nil
+    var validatesScheduleExternally = false
     var notice: String?
     var isSaving = false
     var isSaveAvailable = true
@@ -28,14 +33,23 @@ struct DailyProgramView: View {
         VStack(spacing: 0) {
             ZStack(alignment: .topLeading) {
                 editorContent
-                    .opacity(showsSignals ? 0 : 1)
-                    .allowsHitTesting(!showsSignals)
-                    .accessibilityHidden(showsSignals)
+                    .opacity(showsSignals || showsRanges ? 0 : 1)
+                    .disabled(showsSignals || showsRanges)
+                    .allowsHitTesting(!showsSignals && !showsRanges)
+                    .accessibilityHidden(showsSignals || showsRanges)
                 if let morningNotifications {
                     SignalSettingsView(enabled: morningNotifications)
                         .opacity(showsSignals ? 1 : 0)
+                        .disabled(!showsSignals)
                         .allowsHitTesting(showsSignals)
                         .accessibilityHidden(!showsSignals)
+                }
+                if let ranges {
+                    RangeSettingsView(draft: ranges)
+                        .opacity(showsRanges ? 1 : 0)
+                        .disabled(!showsRanges)
+                        .allowsHitTesting(showsRanges)
+                        .accessibilityHidden(!showsRanges)
                 }
             }
             Divider()
@@ -55,6 +69,11 @@ struct DailyProgramView: View {
                     .lineLimit(1)
                     .help(notice ?? "Настройте ритм работы и отдыха на весь день.")
                     .foregroundStyle(DesignTokens.Palette.textSecondary)
+            }
+            if validatesScheduleExternally {
+                error(scheduleError ?? " ")
+                    .opacity(scheduleError == nil ? 0 : 1)
+                    .accessibilityHidden(scheduleError == nil)
             }
             SettingsSection(title: "Рабочий день", symbol: "sun.max") {
                 VStack(alignment: .leading, spacing: DesignTokens.Space.tiny) {
@@ -89,16 +108,18 @@ struct DailyProgramView: View {
                 }
             }
             SettingsSection(title: "Фокусирование", symbol: "scope") {
-                HorizontalRulerPicker(
-                    title: "Фокусирование", scale: .focus(for: rules), value: $draft.focusMinutes)
+                durationRuler(
+                    "Фокусирование", scale: .focus(for: rules),
+                    limit: draft.settings.planningWindow?.focusLimit, value: $draft.focusMinutes)
             }
             SettingsSection(title: "Отдых", symbol: "cup.and.saucer") {
-                HorizontalRulerPicker(title: "Отдых", scale: .rest(for: rules), value: $draft.restMinutes)
+                durationRuler(
+                    "Отдых", scale: .rest(for: rules),
+                    limit: draft.settings.planningWindow?.restLimit, value: $draft.restMinutes)
             }
             SettingsSection(title: "Длинные перерывы", symbol: "leaf") {
                 VStack(alignment: .leading, spacing: DesignTokens.Space.tiny) {
-                    HorizontalRulerPicker(
-                        title: "Длинный перерыв", scale: .longBreak(for: rules), value: $draft.longBreakMinutes)
+                    breakRuler("Длинный перерыв", request: draft.optionsRequest, value: $draft.longBreakMinutes)
                     HStack(spacing: DesignTokens.Space.small) {
                         Text("Начало перерыва")
                         LongBreakMenuButton(
@@ -106,10 +127,38 @@ struct DailyProgramView: View {
                             options: breakOptions.options,
                             select: { selectBreak(after: $0) },
                             onFocusChange: { isBreakMenuFocused = $0 })
+                        if draft.longBreakAfter != nil || draft.requiresBreakPosition {
+                            Button("Удалить перерыв") { draft.selectBreak(after: nil, in: breakOptions) }
+                        }
                     }
-                    error(breakErrorMessage ?? " ")
-                        .opacity(breakErrorMessage == nil ? 0 : 1)
-                        .accessibilityHidden(breakErrorMessage == nil)
+                    let message =
+                        validatesScheduleExternally && draft.longBreakAfter == nil && !draft.requiresBreakPosition
+                        ? nil : breakErrorMessage
+                    error(message ?? " ")
+                        .opacity(message == nil ? 0 : 1)
+                        .accessibilityHidden(message == nil)
+                    if let secondBreakOptions, let request = draft.secondOptionsRequest,
+                        let duration = draft.secondBreakMinutes
+                    {
+                        breakRuler(
+                            "Второй перерыв", request: request,
+                            value: Binding(
+                                get: { draft.secondBreakMinutes ?? duration },
+                                set: { draft.secondBreakMinutes = $0 }))
+                        HStack(spacing: DesignTokens.Space.small) {
+                            Text("Начало второго перерыва")
+                            LongBreakMenuButton(
+                                title: secondBreakOptions.options.first {
+                                    $0.isAvailable && $0.afterFocusNumber == draft.secondBreakAfter
+                                }?.timeLabel ?? "Выберите время",
+                                options: secondBreakOptions.options,
+                                select: { draft.selectSecondBreak(after: $0, in: secondBreakOptions) },
+                                onFocusChange: { isBreakMenuFocused = $0 })
+                            Button("Удалить второй перерыв") {
+                                draft.selectSecondBreak(after: nil, in: secondBreakOptions)
+                            }
+                        }
+                    }
                 }
             }
         }
@@ -117,9 +166,25 @@ struct DailyProgramView: View {
         .frame(maxWidth: .infinity, alignment: .leading)
     }
 
+    private func breakRuler(_ title: String, request: LongBreakOptionsRequest, value: Binding<Int>) -> some View {
+        let scale = RulerScale.longBreak(for: rules)
+        let available = request.durationLimits.flatMap { scale.limited(from: $0.lowerBound, to: $0.upperBound) }
+        return HorizontalRulerPicker(title: title, scale: available ?? scale, value: value)
+            .disabled(available == nil)
+    }
+
+    private func durationRuler(_ title: String, scale: RulerScale, limit: Int?, value: Binding<Int>) -> some View {
+        let available = limit.map { scale.limited(to: $0) } ?? scale
+        return HorizontalRulerPicker(title: title, scale: available ?? scale, value: value)
+            .disabled(available == nil)
+    }
+
     private var actionBar: some View {
         HStack(spacing: DesignTokens.Space.small) {
             Spacer(minLength: 0)
+            if let rangeScheduleMessage {
+                error(rangeScheduleMessage)
+            }
             DesignButton(title: "Отменить", action: cancel)
                 .disabled(isSaving)
             DesignButton(
@@ -167,8 +232,12 @@ struct DailyProgramView: View {
         draft.selectBreak(after: number, in: breakOptions)
     }
 
+    var rangeScheduleMessage: String? {
+        showsRanges && scheduleError != nil ? "Исправь расписание" : nil
+    }
+
     var isSaveEnabled: Bool {
-        !isSaving && isSaveAvailable && !hasInvalidValues
+        !isSaving && isSaveAvailable && (validatesScheduleExternally ? scheduleError == nil : !hasInvalidValues)
     }
 
     private func error(_ message: String) -> some View {

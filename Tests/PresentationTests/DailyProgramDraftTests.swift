@@ -61,4 +61,35 @@ final class DailyProgramDraftTests: XCTestCase {
             isSaving: true, save: {}, cancel: {})
         XCTAssertFalse(savingView.isSaveEnabled)
     }
+    @MainActor
+    func testConfiguredStepAndSingleTick() {
+        let standard = SessionCoordinator.defaultDailyProgramRules
+        let rules = DailyProgramRulesSnapshot(
+            start: standard.startMinutes, focus: .init(range: 1...1, step: 7),
+            rest: .init(range: 1...150, step: 1), restOverride: standard.restOverrideScale)
+        let one = RulerScale.focus(for: rules)
+        XCTAssertEqual(one.steppedValue(from: 1, by: -1), 1)
+        XCTAssertEqual(one.steppedValue(from: 1, by: 1), 1)
+        XCTAssertEqual(one.steppedValue(from: 40, by: -1), 1)
+        let rest = RulerScale.rest(for: rules)
+        XCTAssertEqual(rest.steppedValue(from: 1, by: 1), 2)
+        XCTAssertEqual(rest.limited(to: 120)?.values.last, 120)
+    }
+
+    @MainActor
+    func testUnavailablePositionRequiresExplicitSelectionAndKeepsDuration() {
+        var draft = DailyProgramDraft()
+        let originally = SessionCoordinator.longBreakOptions(for: draft.optionsRequest)
+        draft.selectBreak(after: 7, in: originally)
+        draft.dayHours = 4
+        draft.reconcileBreakSelection(with: SessionCoordinator.longBreakOptions(for: draft.optionsRequest))
+        XCTAssertNil(draft.longBreakAfter)
+        XCTAssertEqual(draft.longBreakMinutes, 60)
+        XCTAssertTrue(draft.requiresBreakPosition)
+        draft.dayHours = 8
+        draft.reconcileBreakSelection(with: originally)
+        XCTAssertNil(draft.longBreakAfter)
+        draft.selectBreak(after: 4, in: originally)
+        XCTAssertFalse(draft.requiresBreakPosition)
+    }
 }
