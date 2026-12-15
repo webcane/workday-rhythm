@@ -5,14 +5,16 @@ import SwiftUI
 struct RangeSettingsDraft: Equatable {
     struct Row: Equatable {
         let title: String
+        let symbol: String
         let isStart: Bool
         var minimum: String
         var maximum: String
         var step: String
         private(set) var effectiveScale: DailyProgramRulesSnapshot.SteppedRange
 
-        init(_ title: String, _ scale: DailyProgramRulesSnapshot.SteppedRange, isStart: Bool = false) {
+        init(_ title: String, symbol: String, _ scale: DailyProgramRulesSnapshot.SteppedRange, isStart: Bool = false) {
             self.title = title
+            self.symbol = symbol
             self.isStart = isStart
             effectiveScale = scale
             minimum = isStart ? Self.clock(scale.range.lowerBound) : String(scale.range.lowerBound)
@@ -61,10 +63,10 @@ struct RangeSettingsDraft: Equatable {
 
     init(rules: DailyProgramRulesSnapshot) {
         rows = [
-            Row("Рабочий день", rules.startMinutes, isStart: true),
-            Row("Фокусирование", rules.focusScale),
-            Row("Отдых", rules.restScale),
-            Row("Длинный перерыв", rules.restOverrideScale),
+            Row("Рабочий день", symbol: "sun.max", rules.startMinutes, isStart: true),
+            Row("Фокусирование", symbol: "scope", rules.focusScale),
+            Row("Отдых", symbol: "cup.and.saucer", rules.restScale),
+            Row("Длинный перерыв", symbol: "leaf", rules.restOverrideScale),
         ]
     }
 
@@ -101,7 +103,9 @@ struct RangeSettingsView: View {
                         }
                     }
                     GridRow {
-                        Text(row.title)
+                        Label(row.title, systemImage: row.symbol)
+                            .font(DesignTokens.Typography.sectionTitle)
+                            .accessibilityAddTraits(.isHeader)
                         boundary("начало", row: row, value: binding(index, \.minimum), isEnd: false)
                         boundary("конец", row: row, value: binding(index, \.maximum), isEnd: true)
                         RangeComboBox(
