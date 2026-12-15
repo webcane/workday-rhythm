@@ -149,7 +149,7 @@ final class SettingsWindowTests: XCTestCase {
         invalid.requiresBreakPosition = true
         var invalidRanges = ranges
         for index in invalidRanges.rows.indices {
-            invalidRanges.rows[index].step = 0
+            invalidRanges.rows[index].step = "0"
             invalidRanges.rows[index].updateScale()
         }
 

@@ -119,13 +119,13 @@ final class SettingsPreviewViewTests: XCTestCase {
         let selection = SettingsPanelSelection()
         let view = SettingsPreviewView(coordinator: coordinator, selection: selection, close: {})
         var ranges = RangeSettingsDraft(rules: coordinator.dailyProgramRules)
-        ranges.rows[1].step = 0
+        ranges.rows[1].step = "0"
         ranges.rows[1].updateScale()
         XCTAssertTrue(ranges.hasErrors)
         XCTAssertEqual(ranges.rules.focusScale.step, 5)
         for index in [1, 2] {
-            ranges.rows[index].minimum = 1
-            ranges.rows[index].step = 1
+            ranges.rows[index].minimum = "1"
+            ranges.rows[index].step = "1"
             ranges.rows[index].updateScale()
         }
         selection.panel = .ranges
@@ -173,7 +173,7 @@ final class SettingsPreviewViewTests: XCTestCase {
         try coordinator.saveSettings(settings, rules: coordinator.dailyProgramRules, morningNotifications: false)
 
         var ranges = RangeSettingsDraft(rules: coordinator.dailyProgramRules)
-        ranges.rows[3].minimum = 40
+        ranges.rows[3].minimum = "40"
         ranges.rows[3].updateScale()
         var draft = DailyProgramDraft(settings: coordinator.programSettings)
         XCTAssertNotNil(coordinator.scheduleError(for: draft.settings, rules: ranges.rules))
@@ -191,18 +191,31 @@ final class SettingsPreviewViewTests: XCTestCase {
 
     func testTimeComboDraftAcceptsCustomMinutesAndRetainsLastValidScaleOnInvalidInput() {
         var ranges = RangeSettingsDraft(rules: SessionCoordinator.defaultDailyProgramRules)
-        ranges.rows[0].minimumTime = "06:05"
-        ranges.rows[0].maximumTime = "06:35"
-        ranges.rows[0].step = 15
+        ranges.rows[0].minimum = "06:05"
+        ranges.rows[0].maximum = "06:35"
+        ranges.rows[0].step = "15"
         ranges.rows[0].updateScale()
         XCTAssertFalse(ranges.hasErrors)
         XCTAssertEqual(ranges.rules.startMinutes.range, 365...395)
         for invalidTime in ["24:00", "06:60", "06:", "-1:00"] {
-            ranges.rows[0].minimumTime = invalidTime
+            ranges.rows[0].minimum = invalidTime
             ranges.rows[0].updateScale()
             XCTAssertTrue(ranges.hasErrors)
             XCTAssertEqual(ranges.rules.startMinutes.range, 365...395)
         }
+    }
+
+    func testTimeOptionsFollowEditedStepBeforeTheEndIsCorrected() {
+        var row = RangeSettingsDraft(rules: SessionCoordinator.defaultDailyProgramRules).rows[0]
+        XCTAssertEqual(Array(row.timeOptions(isEnd: false).prefix(3)), ["00:00", "00:30", "01:00"])
+        row.minimum = "06:05"
+        row.step = "15"
+        row.updateScale()
+        XCTAssertTrue(row.hasError)
+        XCTAssertEqual(Array(row.timeOptions(isEnd: false).prefix(3)), ["00:00", "00:15", "00:30"])
+        XCTAssertEqual(Array(row.timeOptions(isEnd: true).prefix(3)), ["06:05", "06:20", "06:35"])
+        row.step = "1"
+        XCTAssertEqual(Array(row.timeOptions(isEnd: true).prefix(3)), ["06:05", "06:06", "06:07"])
     }
 
     private func makeContext() -> TestContext {
