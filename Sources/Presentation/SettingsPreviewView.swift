@@ -43,6 +43,7 @@ struct SettingsPreviewView: View {
             scheduleError: scheduleError, validatesScheduleExternally: true,
             isSaveAvailable: !ranges.hasErrors,
             saveError: saveError,
+            restoreSchedule: { draft.restoreDefaults() },
             save: saveDraft,
             cancel: discardDraft
         )

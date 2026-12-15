@@ -136,6 +136,51 @@ final class SettingsWindowTests: XCTestCase {
     }
 
     @MainActor
+    func testSettingsHeightReservesSpaceForRangeAndScheduleErrors() {
+        let rules = SessionCoordinator.defaultDailyProgramRules
+        let ranges = RangeSettingsDraft(rules: rules)
+        let valid = DailyProgramDraft(rules: rules)
+        var invalid = valid
+        invalid.startMinutes = 360
+        invalid.focusMinutes = 1
+        invalid.restMinutes = 1
+        invalid.longBreakMinutes = 1
+        invalid.longBreakAfter = nil
+        invalid.requiresBreakPosition = true
+        var invalidRanges = ranges
+        for index in invalidRanges.rows.indices {
+            invalidRanges.rows[index].step = 0
+            invalidRanges.rows[index].updateScale()
+        }
+
+        func height(
+            _ draft: DailyProgramDraft, ranges: RangeSettingsDraft, showsRanges: Bool,
+            scheduleError: String? = nil, saveError: String? = nil
+        ) -> CGFloat {
+            NSHostingView(
+                rootView: DailyProgramView(
+                    draft: .constant(draft), endTime: "17:00",
+                    breakOptions: SessionCoordinator.longBreakOptions(for: draft.optionsRequest),
+                    ranges: .constant(ranges), showsRanges: showsRanges, scheduleError: scheduleError,
+                    validatesScheduleExternally: true, saveError: saveError, save: {}, cancel: {}
+                ).frame(width: SettingsWindow.preferredContentWidth)
+            ).fittingSize.height
+        }
+
+        let initialHeight = height(valid, ranges: ranges, showsRanges: false)
+        for showsRanges in [true, false] {
+            XCTAssertEqual(
+                height(
+                    invalid, ranges: ranges, showsRanges: showsRanges, scheduleError: "Выберите начало дня по шкале."),
+                initialHeight, accuracy: 0.5)
+        }
+        XCTAssertEqual(
+            height(valid, ranges: invalidRanges, showsRanges: true, saveError: "Не удалось сохранить программу."),
+            initialHeight, accuracy: 0.5)
+        XCTAssertLessThan(initialHeight, 540)
+    }
+
+    @MainActor
     private func makeSettingsWindow() -> SettingsWindow {
         AppShell.makeSettingsWindow(
             coordinator: SessionCoordinator(settings: SettingsStore(), integration: TestMacIntegration()))

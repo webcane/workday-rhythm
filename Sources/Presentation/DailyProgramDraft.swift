@@ -33,6 +33,12 @@ struct DailyProgramDraft: Equatable {
         editsSecondBreak = settings.otherOverrides != nil
     }
 
+    mutating func restoreDefaults() {
+        let replacesSecondAssignment = editsSecondBreak
+        self = DailyProgramDraft(settings: SessionCoordinator.defaultDailyProgramSettings)
+        editsSecondBreak = replacesSecondAssignment
+    }
+
     mutating func reconcileBreakSelection(with snapshot: LongBreakOptionsSnapshot) {
         guard snapshot.options.contains(where: { $0.isAvailable && $0.afterFocusNumber == longBreakAfter }) else {
             if longBreakAfter != nil { requiresBreakPosition = true }

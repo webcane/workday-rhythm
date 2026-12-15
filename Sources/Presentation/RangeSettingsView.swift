@@ -80,12 +80,13 @@ struct RangeSettingsView: View {
                         }
                         number("\(row.title), шаг", value: binding(index, \.step), maximum: .max)
                     }
-                    if row.hasError {
-                        Text("\(row.title). Проверьте границы и шаг. Максимум должен совпадать с риской.")
-                            .font(DesignTokens.Typography.caption)
-                            .foregroundStyle(DesignTokens.Palette.danger)
-                            .gridCellColumns(4)
-                    }
+                    Text("\(row.title). Проверьте границы и шаг. Максимум должен совпадать с риской.")
+                        .font(DesignTokens.Typography.caption)
+                        .foregroundStyle(DesignTokens.Palette.danger)
+                        .lineLimit(1, reservesSpace: true)
+                        .opacity(row.hasError ? 1 : 0)
+                        .accessibilityHidden(!row.hasError)
+                        .gridCellColumns(4)
                 }
             }
             DesignButton(title: "Восстановить диапазоны по умолчанию") {

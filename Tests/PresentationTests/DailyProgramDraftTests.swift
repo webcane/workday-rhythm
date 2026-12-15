@@ -92,4 +92,19 @@ final class DailyProgramDraftTests: XCTestCase {
         draft.selectBreak(after: 4, in: originally)
         XCTAssertFalse(draft.requiresBreakPosition)
     }
+    func testRestoringScheduleRemovesBothAssignmentsAndUsesInitialDurations() {
+        var draft = DailyProgramDraft(
+            settings: .init(
+                startMinutes: 360, dayHours: 4, focusMinutes: 1, restMinutes: 1,
+                longBreakMinutes: 30, longBreakAfter: 1,
+                otherOverrides: [.init(afterFocusNumber: 2, durationMinutes: 30)]))
+        draft.restoreDefaults()
+        XCTAssertEqual(draft.startMinutes, 540)
+        XCTAssertEqual(draft.dayHours, 8)
+        XCTAssertEqual(draft.focusMinutes, 40)
+        XCTAssertEqual(draft.restMinutes, 20)
+        XCTAssertNil(draft.longBreakAfter)
+        XCTAssertEqual(draft.settings.otherOverrides, [])
+        XCTAssertFalse(draft.requiresSecondBreakPosition)
+    }
 }

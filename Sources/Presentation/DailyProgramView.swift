@@ -19,6 +19,7 @@ struct DailyProgramView: View {
     var isSaving = false
     var isSaveAvailable = true
     var saveError: String?
+    var restoreSchedule: (() -> Void)? = nil
     let save: () -> Void
     let cancel: () -> Void
 
@@ -64,21 +65,25 @@ struct DailyProgramView: View {
         VStack(alignment: .leading, spacing: 0) {
             HStack(alignment: .firstTextBaseline, spacing: DesignTokens.Space.small) {
                 Text("Дневная программа").font(DesignTokens.Typography.windowTitle).fixedSize()
-                Text(notice ?? "Настройте ритм работы и отдыха на весь день.")
-                    .font(DesignTokens.Typography.caption)
-                    .lineLimit(1)
-                    .help(notice ?? "Настройте ритм работы и отдыха на весь день.")
-                    .foregroundStyle(DesignTokens.Palette.textSecondary)
+                if let restoreSchedule {
+                    Spacer(minLength: 0)
+                    DesignButton(title: "Восстановить расписание по умолчанию", action: restoreSchedule)
+                } else {
+                    Text(notice ?? "Настройте ритм работы и отдыха на весь день.")
+                        .font(DesignTokens.Typography.caption)
+                        .lineLimit(1)
+                        .help(notice ?? "Настройте ритм работы и отдыха на весь день.")
+                        .foregroundStyle(DesignTokens.Palette.textSecondary)
+                }
             }
             if validatesScheduleExternally {
-                error(scheduleError ?? " ")
-                    .opacity(scheduleError == nil ? 0 : 1)
-                    .accessibilityHidden(scheduleError == nil)
+                reservedError(scheduleError)
             }
             SettingsSection(title: "Рабочий день", symbol: "sun.max") {
                 VStack(alignment: .leading, spacing: DesignTokens.Space.tiny) {
                     HorizontalRulerPicker(
-                        title: "Начало дня", scale: .startTime(for: rules), value: $draft.startMinutes)
+                        title: "Начало дня", scale: .startTime(for: rules), value: $draft.startMinutes,
+                        reservesErrorSpace: true)
                     HStack(spacing: DesignTokens.Space.small) {
                         Picker("Длительность дня", selection: $draft.dayHours) {
                             ForEach(rules.allowedDayHours, id: \.self) { hours in
@@ -100,10 +105,10 @@ struct DailyProgramView: View {
                             .font(DesignTokens.Typography.caption)
                             .foregroundStyle(DesignTokens.Palette.textSecondary)
                     }
-                    if !draft.hasAllowedDayHours(in: rules) {
-                        error(
-                            "Выберите длительность дня: \(draft.allowedDayHoursDescription(in: rules)) часов.")
-                    }
+                    reservedError(
+                        draft.hasAllowedDayHours(in: rules)
+                            ? nil
+                            : "Выберите длительность дня: \(draft.allowedDayHoursDescription(in: rules)) часов.")
 
                 }
             }
@@ -134,9 +139,7 @@ struct DailyProgramView: View {
                     let message =
                         validatesScheduleExternally && draft.longBreakAfter == nil && !draft.requiresBreakPosition
                         ? nil : breakErrorMessage
-                    error(message ?? " ")
-                        .opacity(message == nil ? 0 : 1)
-                        .accessibilityHidden(message == nil)
+                    reservedError(message)
                     if let secondBreakOptions, let request = draft.secondOptionsRequest,
                         let duration = draft.secondBreakMinutes
                     {
@@ -169,27 +172,25 @@ struct DailyProgramView: View {
     private func breakRuler(_ title: String, request: LongBreakOptionsRequest, value: Binding<Int>) -> some View {
         let scale = RulerScale.longBreak(for: rules)
         let available = request.durationLimits.flatMap { scale.limited(from: $0.lowerBound, to: $0.upperBound) }
-        return HorizontalRulerPicker(title: title, scale: available ?? scale, value: value)
+        return HorizontalRulerPicker(title: title, scale: available ?? scale, value: value, reservesErrorSpace: true)
             .disabled(available == nil)
     }
 
     private func durationRuler(_ title: String, scale: RulerScale, limit: Int?, value: Binding<Int>) -> some View {
         let available = limit.map { scale.limited(to: $0) } ?? scale
-        return HorizontalRulerPicker(title: title, scale: available ?? scale, value: value)
+        return HorizontalRulerPicker(title: title, scale: available ?? scale, value: value, reservesErrorSpace: true)
             .disabled(available == nil)
     }
 
     private var actionBar: some View {
         HStack(spacing: DesignTokens.Space.small) {
-            Spacer(minLength: 0)
-            if let rangeScheduleMessage {
-                error(rangeScheduleMessage)
-            }
+            reservedError(rangeScheduleMessage ?? saveError)
+                .frame(maxWidth: .infinity, alignment: .trailing)
             DesignButton(title: "Отменить", action: cancel)
                 .disabled(isSaving)
             DesignButton(
                 title: "Сохранить изменения", role: .primary,
-                isLoading: isSaving, error: saveError,
+                isLoading: isSaving,
                 keyboardShortcut: isBreakMenuFocused && !showsSignals ? nil : .defaultAction, action: save
             )
             .disabled(!isSaveEnabled)
@@ -240,10 +241,14 @@ struct DailyProgramView: View {
         !isSaving && isSaveAvailable && (validatesScheduleExternally ? scheduleError == nil : !hasInvalidValues)
     }
 
-    private func error(_ message: String) -> some View {
-        Label(message, systemImage: "exclamationmark.circle")
+    private func reservedError(_ message: String?) -> some View {
+        Label(message ?? " ", systemImage: "exclamationmark.circle")
             .font(DesignTokens.Typography.caption)
             .foregroundStyle(DesignTokens.Palette.danger)
+            .lineLimit(1, reservesSpace: true)
+            .opacity(message == nil ? 0 : 1)
+            .accessibilityHidden(message == nil)
+            .help(message ?? "")
     }
 
     private func movedSelection(

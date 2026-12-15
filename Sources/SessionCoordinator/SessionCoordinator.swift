@@ -7,6 +7,7 @@ import TimerEngine
 /// Последовательно связывает чистое ядро, настройки и системные события macOS.
 @MainActor
 public final class SessionCoordinator {
+    public nonisolated static let defaultDailyProgramSettings = DailyProgramSettings(program: .initial)
     public nonisolated static let defaultDailyProgramRules = DailyProgramRulesSnapshot(DailyProgramRules.standard)
 
     private var engine: TimerEngine

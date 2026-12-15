@@ -23,6 +23,7 @@ struct HorizontalRulerPicker: View {
     let title: String
     let scale: RulerScale
     @Binding var value: Int
+    var reservesErrorSpace = false
     @Environment(\.isEnabled) private var isEnabled
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @FocusState private var isFocused: Bool
@@ -109,11 +110,14 @@ struct HorizontalRulerPicker: View {
                 .allowsHitTesting(false)
             }
             .frame(height: Metrics.controlHeight)
-            if let error {
-                Label(error, systemImage: "exclamationmark.circle")
+            if reservesErrorSpace || error != nil {
+                Label(error ?? " ", systemImage: "exclamationmark.circle")
                     .font(DesignTokens.Typography.caption)
                     .foregroundStyle(DesignTokens.Palette.danger)
-                    .fixedSize(horizontal: false, vertical: true)
+                    .lineLimit(1, reservesSpace: true)
+                    .opacity(error == nil ? 0 : 1)
+                    .accessibilityHidden(error == nil)
+                    .help(error ?? "")
             }
         }
         .padding(.horizontal, DesignTokens.Space.small)
