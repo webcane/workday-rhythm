@@ -8,6 +8,67 @@ import XCTest
 
 @MainActor
 final class SessionCoordinatorTests: XCTestCase {
+    func testMorningDeadlineReplansAndFiresWithoutSystemEvent() async throws {
+        let environment = makeEnvironment()
+        environment.time.advance(minutes: -10)
+        let notifications = FakeMorningNotifications()
+        let wait = FakeMorningWait()
+        let coordinator = environment.coordinator(morningNotifications: notifications, waitForMorning: wait.sleep)
+        try await coordinator.setMorningNotificationsEnabled(true)
+        await waitFor { wait.delays.count == 1 }
+        XCTAssertEqual(wait.delays, [600])
+
+        let saved = coordinator.programSettings
+        let later = DailyProgramSettings(
+            startMinutes: 570, dayHours: saved.dayHours, focusMinutes: saved.focusMinutes,
+            restMinutes: saved.restMinutes, longBreakMinutes: saved.longBreakMinutes,
+            longBreakAfter: saved.longBreakAfter)
+        try coordinator.saveProgram(later)
+        await waitFor { wait.delays.count == 2 }
+        XCTAssertEqual(wait.delays, [600, 2400])
+        environment.time.advance(minutes: 5)
+        environment.integration.emit(.clockChanged)
+        await waitFor { wait.delays.count == 3 }
+        XCTAssertEqual(wait.delays.last, 2100)
+        environment.integration.emit(.timeZoneChanged)
+        await waitFor { wait.delays.count == 4 }
+        XCTAssertEqual(wait.delays.last, 2100)
+
+        wait.fireFirst()
+        wait.fireFirst()
+        wait.fireFirst()
+        for _ in 0..<20 { await Task.yield() }
+        XCTAssertEqual(notifications.attempts, 0)
+        environment.time.advance(minutes: 35)
+        wait.fireFirst()
+        await waitFor { notifications.dates.count == 1 }
+        XCTAssertEqual(notifications.dates, [environment.time.date])
+        XCTAssertEqual(coordinator.status.stage, .ready)
+    }
+
+    func testMorningFailureReleasesReservationAndNextWakeRetries() async throws {
+        let environment = makeEnvironment()
+        let notifications = FakeMorningNotifications()
+        notifications.failNext = true
+        try environment.settings.saveAlertSettings(.init(morningNotificationsEnabled: true))
+        let coordinator = environment.coordinator(morningNotifications: notifications)
+        await waitFor { notifications.attempts == 1 && environment.settings.lastStartPromptDate() == nil }
+        XCTAssertTrue(notifications.dates.isEmpty)
+        environment.integration.emit(.wake)
+        await waitFor { notifications.dates.count == 1 }
+        XCTAssertEqual(notifications.attempts, 2)
+        XCTAssertEqual(environment.settings.lastStartPromptDate(), environment.time.date)
+        XCTAssertEqual(coordinator.status.stage, .ready)
+    }
+
+    private func waitFor(_ predicate: () -> Bool) async {
+        for _ in 0..<1000 {
+            if predicate() { return }
+            await Task.yield()
+        }
+        XCTFail("Ожидаемое событие не наступило")
+    }
+
     func testMorningNotificationDoesNotStartDayAndRejectsStaleAction() async throws {
         let environment = makeEnvironment()
         let notifications = FakeMorningNotifications()
@@ -44,6 +105,81 @@ final class SessionCoordinatorTests: XCTestCase {
         XCTAssertTrue(notifications.dates.isEmpty)
         XCTAssertNil(environment.settings.lastStartPromptDate())
         XCTAssertEqual(coordinator.status.stage, .ready)
+    }
+
+    func testExternalPermissionRevocationPreventsMorningDelivery() async throws {
+        let environment = makeEnvironment()
+        let notifications = FakeMorningNotifications()
+        notifications.permission = .denied
+        try environment.settings.saveAlertSettings(.init(morningNotificationsEnabled: true))
+        let coordinator = environment.coordinator(morningNotifications: notifications)
+        await waitFor { notifications.permissionReads == 1 }
+        XCTAssertEqual(notifications.attempts, 0)
+        XCTAssertNil(environment.settings.lastStartPromptDate())
+        notifications.permission = .allowed
+        environment.integration.emit(.activity)
+        await waitFor { notifications.dates.count == 1 }
+        XCTAssertEqual(notifications.permissionRequests, 0)
+        XCTAssertEqual(coordinator.status.stage, .ready)
+    }
+
+    func testRestWindowStateClearsOnStopAndStaleBoundaryIsSilent() throws {
+        let environment = makeEnvironment()
+        var sounds = 0
+        let coordinator = environment.coordinator(playIntervalSound: { sounds += 1 })
+        var stages: [SessionStage] = []
+        coordinator.onStatusChange = { stages.append($0.stage) }
+        coordinator.startDay()
+        environment.time.advance(minutes: 40)
+        environment.integration.emit(.wake)
+        let boundary = try XCTUnwrap(environment.integration.boundaryHandler)
+        try coordinator.saveProgram(program(focusMinutes: 45))
+        coordinator.stopSession()
+        environment.time.advance(minutes: 30)
+        boundary()
+        XCTAssertEqual(stages, [.focus, .rest, .rest, .ready, .ready])
+        XCTAssertFalse(coordinator.completedRest)
+        XCTAssertEqual(sounds, 1)
+    }
+
+    func testExpiredRestReconcilesEvenWhenBoundaryCallbackIsLate() throws {
+        let environment = makeEnvironment()
+        var sounds = 0
+        let coordinator = environment.coordinator(playIntervalSound: { sounds += 1 })
+        try coordinator.saveProgram(program(focusMinutes: 40))
+        coordinator.startDay()
+        environment.time.advance(minutes: 40)
+        try XCTUnwrap(environment.integration.boundaryHandler)()
+        let lateCallback = try XCTUnwrap(environment.integration.boundaryHandler)
+        environment.time.advance(minutes: 19)
+        XCTAssertFalse(coordinator.reconcileExpiredRest())
+        XCTAssertEqual(coordinator.status.stage, .rest)
+
+        environment.time.advance(minutes: 1)
+        XCTAssertTrue(coordinator.reconcileExpiredRest())
+        XCTAssertEqual(coordinator.status.stage, .awaitingConfirmation)
+        XCTAssertTrue(coordinator.completedRest)
+        lateCallback()
+        XCTAssertFalse(coordinator.reconcileExpiredRest())
+        XCTAssertEqual(sounds, 2)
+    }
+
+    func testRestBoundaryPublishesConfirmationWithoutSystemEvent() throws {
+        let environment = makeEnvironment()
+        let coordinator = environment.coordinator()
+        try coordinator.saveProgram(program(focusMinutes: 40))
+        var published: [SessionStage] = []
+        coordinator.onStatusChange = { published.append($0.stage) }
+        coordinator.startDay()
+        environment.time.advance(minutes: 40)
+        try XCTUnwrap(environment.integration.boundaryHandler)()
+        XCTAssertEqual(published.last, .rest)
+        XCTAssertEqual(environment.integration.boundaryDelay, 1200)
+
+        environment.time.advance(minutes: 20)
+        try XCTUnwrap(environment.integration.boundaryHandler)()
+        XCTAssertEqual(published, [.focus, .rest, .awaitingConfirmation])
+        XCTAssertTrue(coordinator.completedRest)
     }
 
     func testPlaysOnceAtEachIntervalBoundary() throws {
@@ -168,13 +304,18 @@ final class SessionCoordinatorTests: XCTestCase {
     func testRepeatedWakeProducesOneCurrentSignal() throws {
         let environment = makeEnvironment()
         var signals: [SessionSignal] = []
-        let coordinator = environment.coordinator(signalHandler: { signals.append($0) })
+        var sounds = 0
+        let coordinator = environment.coordinator(
+            playIntervalSound: { sounds += 1 },
+            signalHandler: { signals.append($0) })
         coordinator.startDay()
         environment.time.advance(minutes: 75)
 
         environment.integration.emit(.wake)
         environment.integration.emit(.wake)
 
+        XCTAssertEqual(sounds, 1)
+        XCTAssertTrue(coordinator.completedRest)
         XCTAssertEqual(signals, [.restCompleted(number: 1)])
         XCTAssertEqual(coordinator.status.stage, .awaitingConfirmation)
     }
@@ -480,6 +621,9 @@ private struct Environment {
 
     func coordinator(
         morningNotifications: (any MorningNotifying)? = nil,
+        waitForMorning: @escaping @MainActor (TimeInterval) async throws -> Void = { delay in
+            try await Task.sleep(for: .seconds(delay))
+        },
         playIntervalSound: @escaping () -> Void = {},
         signalHandler: @escaping (SessionSignal) -> Void = { _ in }
     ) -> SessionCoordinator {
@@ -489,6 +633,7 @@ private struct Environment {
             timeSource: time,
             calendarProvider: { calendar },
             morningNotifications: morningNotifications,
+            waitForMorning: waitForMorning,
             playIntervalSound: playIntervalSound,
             signalHandler: signalHandler
         )
@@ -556,14 +701,43 @@ private final class FakeMorningNotifications: MorningNotifying {
     var permission: MorningAuthorization = .allowed
     private(set) var permissionRequests = 0
 
-    func authorization() async -> MorningAuthorization { permission }
+    private(set) var permissionReads = 0
+
+    func authorization() async -> MorningAuthorization {
+        permissionReads += 1
+        return permission
+    }
 
     func requestAuthorization() async throws {
         permissionRequests += 1
         permission = .denied
     }
 
+    var failNext = false
+    private(set) var attempts = 0
+
     func send(for date: Date) async throws {
+        attempts += 1
+        if failNext {
+            failNext = false
+            throw CocoaError(.fileWriteUnknown)
+        }
         dates.append(date)
+    }
+}
+
+@MainActor
+private final class FakeMorningWait {
+    private(set) var delays: [TimeInterval] = []
+    private var continuations: [CheckedContinuation<Void, Never>] = []
+
+    func sleep(_ delay: TimeInterval) async {
+        delays.append(delay)
+        await withCheckedContinuation { continuations.append($0) }
+    }
+
+    func fireFirst() {
+        guard !continuations.isEmpty else { return }
+        continuations.removeFirst().resume()
     }
 }

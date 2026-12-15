@@ -7,6 +7,7 @@ import SwiftUI
 public final class AppShell: NSObject, NSApplicationDelegate, NSMenuDelegate {
     private let makeRestWindow: (() -> NSPanel)?
     private var restWindow: NSPanel?
+    private let restScreenLock = RestScreenLock()
     private var restWasShown = false
     private let coordinator: SessionCoordinator
     private var statusItem: NSStatusItem?
@@ -15,7 +16,9 @@ public final class AppShell: NSObject, NSApplicationDelegate, NSMenuDelegate {
     private let timerArtwork = MenuBarTimerArtwork()
     private lazy var timerRefresh = MenuBarTimerRefresh { [weak self] in
         guard let self else { return }
-        self.refresh(with: self.coordinator.status)
+        if !self.coordinator.reconcileExpiredRest() {
+            self.refresh(with: self.coordinator.status)
+        }
     }
     private lazy var menuCommands = MenuCommands(
         showSettings: { [weak self] in self?.showSettings() },
@@ -51,7 +54,15 @@ public final class AppShell: NSObject, NSApplicationDelegate, NSMenuDelegate {
         false
     }
 
+    public func applicationDidChangeScreenParameters(_ notification: Notification) {
+        restScreenLock.updateScreens()
+        if restWindow?.level == RestScreenLock.panelLevel {
+            restWindow?.center()
+        }
+    }
+
     public func applicationWillTerminate(_ notification: Notification) {
+        restScreenLock.end()
         restWindow?.orderOut(nil)
         timerRefresh.stop()
         coordinator.onStatusChange = nil
@@ -76,8 +87,19 @@ public final class AppShell: NSObject, NSApplicationDelegate, NSMenuDelegate {
             settingsWindow = window
         }
         updateActivationPolicy()
+        let application = NSApplication.shared
+        application.unhide(nil)
+        application.activate()
+        settingsWindow?.deminiaturize(nil)
         settingsWindow?.makeKeyAndOrderFront(nil)
-        NSApplication.shared.activate()
+        settingsWindow?.orderFrontRegardless()
+        // The status menu can restore the preceding app when its tracking ends.
+        DispatchQueue.main.async { [weak self] in
+            guard let window = self?.settingsWindow else { return }
+            NSApplication.shared.activate()
+            window.makeKeyAndOrderFront(nil)
+            window.orderFrontRegardless()
+        }
     }
 
     private func startDay() {
@@ -125,6 +147,10 @@ public final class AppShell: NSObject, NSApplicationDelegate, NSMenuDelegate {
         updateStatusItem(with: status)
         guard let makeRestWindow else { return }
         let waiting = status.stage == .awaitingConfirmation
+        if status.stage != .rest {
+            restScreenLock.end()
+            restWindow?.level = .normal
+        }
         guard status.stage == .rest || (waiting && coordinator.completedRest) else {
             restWindow?.orderOut(nil)
             if restWasShown {
@@ -134,6 +160,10 @@ public final class AppShell: NSObject, NSApplicationDelegate, NSMenuDelegate {
             return
         }
         let panel = restWindow ?? makeRestWindow()
+        panel.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary]
+        if status.stage == .rest {
+            panel.level = RestScreenLock.panelLevel
+        }
         restWindow = panel
         let isBreak =
             status.restNumber == coordinator.programSettings.longBreakAfter
@@ -167,6 +197,7 @@ public final class AppShell: NSObject, NSApplicationDelegate, NSMenuDelegate {
             NSApplication.shared.activate()
             panel.makeKeyAndOrderFront(nil)
         }
+        if status.stage == .rest { restScreenLock.begin() }
     }
 
     private func updateActivationPolicy() {
@@ -210,7 +241,7 @@ public final class AppShell: NSObject, NSApplicationDelegate, NSMenuDelegate {
             backing: .buffered,
             defer: false
         )
-        window.title = "Настройки — Workday Rhythm"
+        window.title = "Workday Rhythm"
         window.isReleasedWhenClosed = false
         window.delegate = window
         let content = NSHostingView(

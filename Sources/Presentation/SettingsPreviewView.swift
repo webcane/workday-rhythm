@@ -48,11 +48,15 @@ struct SettingsPreviewView: View {
                     discardDraft()
                 }
             }
-            .alert("Сохранить изменения?", isPresented: $confirmsClosing) {
-                Button("Сохранить", action: saveDraft)
-                    .disabled(!form.isSaveEnabled)
-                Button("Отменить изменения", role: .destructive, action: discardDraft)
-                Button("Продолжить редактирование", role: .cancel) {}
+            .sheet(isPresented: $confirmsClosing) {
+                SettingsCloseConfirmation(
+                    canSave: form.isSaveEnabled,
+                    keepEditing: { confirmsClosing = false },
+                    save: {
+                        confirmsClosing = false
+                        saveDraft()
+                    }
+                )
             }
             .onAppear { draft.reconcileBreakSelection(with: options) }
             .onChange(of: options) { snapshot in

@@ -15,6 +15,7 @@ public final class SessionCoordinator {
     private let timeSource: any SystemTimeProviding
     private let calendarProvider: () -> Calendar
     private let morningNotifications: (any MorningNotifying)?
+    private let waitForMorning: @MainActor (TimeInterval) async throws -> Void
     private var morningTimer: Task<Void, Never>?
     private var checkingMorning = false
     private var stopped = false
@@ -89,6 +90,9 @@ public final class SessionCoordinator {
         timeSource: any SystemTimeProviding = MacSystemTimeSource(),
         calendarProvider: @escaping () -> Calendar = { .autoupdatingCurrent },
         morningNotifications: (any MorningNotifying)? = nil,
+        waitForMorning: @escaping @MainActor (TimeInterval) async throws -> Void = { delay in
+            try await Task.sleep(for: .seconds(delay))
+        },
         playIntervalSound: @escaping () -> Void = {},
         signalHandler: @escaping (SessionSignal) -> Void = { _ in },
         log: @escaping (String) -> Void = { print($0) }
@@ -99,6 +103,7 @@ public final class SessionCoordinator {
         self.timeSource = timeSource
         self.calendarProvider = calendarProvider
         self.morningNotifications = morningNotifications
+        self.waitForMorning = waitForMorning
         self.playIntervalSound = playIntervalSound
         self.signalHandler = signalHandler
         self.log = log
@@ -241,10 +246,10 @@ public final class SessionCoordinator {
             )
         else { return }
         let delay = max(0, start.timeIntervalSince(now))
-        morningTimer = Task { [weak self] in
+        morningTimer = Task { [weak self, waitForMorning] in
             if delay > 0 {
                 do {
-                    try await Task.sleep(for: .seconds(delay))
+                    try await waitForMorning(delay)
                 } catch {
                     return
                 }
@@ -300,6 +305,15 @@ public final class SessionCoordinator {
     private func currentTime() -> TimerTime {
         let time = timeSource.snapshot()
         return TimerTime(date: time.date, elapsedSeconds: time.elapsedSeconds)
+    }
+
+    /// Завершает истёкший отдых, если плановый callback ещё не обработан.
+    @discardableResult
+    public func reconcileExpiredRest() -> Bool {
+        let current = status
+        guard !stopped, current.stage == .rest, current.remainingSeconds == 0 else { return false }
+        timerFired()
+        return true
     }
 
     private func timerFired() {

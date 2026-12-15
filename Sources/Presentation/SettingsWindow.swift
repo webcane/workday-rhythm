@@ -81,6 +81,17 @@ final class SettingsWindow: NSWindow, NSWindowDelegate, NSToolbarDelegate {
         setFrame(target, display: false)
     }
 
+    override func sendEvent(_ event: NSEvent) {
+        if event.type == .keyDown, event.keyCode == 48,
+            event.modifierFlags.intersection([.shift, .command, .control, .option]) == .shift,
+            attachedSheet == nil
+        {
+            selectPreviousKeyView(nil)
+            return
+        }
+        super.sendEvent(event)
+    }
+
     func windowWillClose(_ notification: Notification) {
         onClose?()
     }
