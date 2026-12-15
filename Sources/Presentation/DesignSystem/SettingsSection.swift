@@ -23,8 +23,7 @@ struct SettingsSection<Content: View>: View {
                     content().frame(maxWidth: .infinity)
                 }
             }
-            Rectangle().fill(DesignTokens.Palette.separator).frame(height: DesignTokens.separatorThickness)
-                .padding(.leading, DesignTokens.Space.section)
+            SettingsSectionDivider()
         }
     }
 
@@ -33,5 +32,15 @@ struct SettingsSection<Content: View>: View {
             .font(DesignTokens.Typography.sectionTitle)
             .fixedSize(horizontal: false, vertical: true)
             .accessibilityAddTraits(.isHeader)
+    }
+}
+
+struct SettingsSectionDivider: View {
+    var body: some View {
+        Rectangle()
+            .fill(DesignTokens.Palette.separator)
+            .frame(height: DesignTokens.separatorThickness)
+            .padding(.leading, DesignTokens.Space.section)
+            .accessibilityHidden(true)
     }
 }

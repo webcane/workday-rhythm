@@ -121,6 +121,11 @@ struct RangeSettingsView: View {
                         .opacity(row.hasError ? 1 : 0)
                         .accessibilityHidden(!row.hasError)
                         .gridCellColumns(4)
+                    if index < draft.rows.count - 1 {
+                        SettingsSectionDivider()
+                            .gridCellColumns(4)
+                            .gridCellUnsizedAxes(.horizontal)
+                    }
                 }
             }
         }
