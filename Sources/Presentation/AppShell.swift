@@ -12,6 +12,7 @@ public final class AppShell: NSObject, NSApplicationDelegate, NSMenuDelegate {
     private let coordinator: SessionCoordinator
     private var statusItem: NSStatusItem?
     private var settingsWindow: SettingsWindow?
+    private var settingsPresentationPending = false
     private var menu: NSMenu?
     private let timerArtwork = MenuBarTimerArtwork()
     private lazy var timerRefresh = MenuBarTimerRefresh { [weak self] in
@@ -81,25 +82,42 @@ public final class AppShell: NSObject, NSApplicationDelegate, NSMenuDelegate {
         if settingsWindow == nil {
             let window = Self.makeSettingsWindow(coordinator: coordinator)
             window.onClose = { [weak self] in
+                self?.settingsPresentationPending = false
                 self?.settingsWindow = nil
                 self?.updateActivationPolicy()
             }
             settingsWindow = window
         }
+        settingsPresentationPending = true
         updateActivationPolicy()
-        let application = NSApplication.shared
-        application.unhide(nil)
-        application.activate()
-        settingsWindow?.deminiaturize(nil)
-        settingsWindow?.makeKeyAndOrderFront(nil)
-        settingsWindow?.orderFrontRegardless()
-        // The status menu can restore the preceding app when its tracking ends.
+        // Дожидаемся выхода из обработки команды меню строки состояния.
         DispatchQueue.main.async { [weak self] in
-            guard let window = self?.settingsWindow else { return }
-            NSApplication.shared.activate()
-            window.makeKeyAndOrderFront(nil)
-            window.orderFrontRegardless()
+            guard let self, settingsPresentationPending else { return }
+            let application = NSApplication.shared
+            application.unhide(nil)
+            if application.isActive {
+                presentPendingSettings()
+            } else {
+                application.activate()
+            }
         }
+    }
+
+    public func applicationDidBecomeActive(_ notification: Notification) {
+        presentPendingSettings()
+    }
+
+    public func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows flag: Bool) -> Bool {
+        guard settingsWindow != nil, !restWasShown else { return true }
+        showSettings()
+        return false
+    }
+
+    private func presentPendingSettings() {
+        guard settingsPresentationPending, let settingsWindow else { return }
+        settingsPresentationPending = false
+        settingsWindow.deminiaturize(nil)
+        settingsWindow.makeKeyAndOrderFront(nil)
     }
 
     private func startDay() {
