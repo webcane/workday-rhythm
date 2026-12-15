@@ -9,6 +9,7 @@ public final class AppShell: NSObject, NSApplicationDelegate, NSMenuDelegate {
     private var restWindow: NSPanel?
     private let restScreenLock = RestScreenLock()
     private var restWasShown = false
+    private var dismissedRestConfirmation = false
     private var wasShowingActiveRest = false
     private let coordinator: SessionCoordinator
     private var statusItem: NSStatusItem?
@@ -168,13 +169,14 @@ public final class AppShell: NSObject, NSApplicationDelegate, NSMenuDelegate {
         guard let makeRestWindow else { return }
         let activeRest = status.stage == .rest && (status.remainingSeconds ?? 0) > 0
         let waiting = status.stage == .awaitingConfirmation
+        if !waiting { dismissedRestConfirmation = false }
         let showedActiveRest = wasShowingActiveRest
         wasShowingActiveRest = activeRest
         if !activeRest {
             restScreenLock.end()
             restWindow?.level = .normal
         }
-        guard activeRest || (waiting && coordinator.completedRest) else {
+        guard activeRest || (waiting && coordinator.completedRest && !dismissedRestConfirmation) else {
             restWindow?.orderOut(nil)
             if restWasShown {
                 restWasShown = false
@@ -210,6 +212,7 @@ public final class AppShell: NSObject, NSApplicationDelegate, NSMenuDelegate {
                     }
                     .disabled(!waiting)
                 }
+                .onExitCommand { [weak self] in self?.dismissRestConfirmation() }
                 .multilineTextAlignment(.center)
                 .padding(24)
                 .frame(width: 420, height: 240)
@@ -221,6 +224,13 @@ public final class AppShell: NSObject, NSApplicationDelegate, NSMenuDelegate {
             panel.makeKeyAndOrderFront(nil)
         }
         if activeRest { restScreenLock.begin() }
+    }
+
+    private func dismissRestConfirmation() {
+        let status = coordinator.status
+        guard status.stage == .awaitingConfirmation else { return }
+        dismissedRestConfirmation = true
+        refresh(with: status)
     }
 
     private func updateActivationPolicy() {

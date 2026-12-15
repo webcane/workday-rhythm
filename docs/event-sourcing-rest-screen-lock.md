@@ -22,6 +22,8 @@ flowchart TD
     Q -->|Да| W["Состояние: ожидание подтверждения"]
     Q -->|Нет| U
     W -->|Команда: Продолжить| C["Концентрация, окно отдыха закрыто"]
+    W -->|Esc| H["Ожидание подтверждения в строке меню"]
+    H -->|Команда: Продолжить| C
     W -->|Сессия завершена или остановлена| X
 
     classDef event fill:#ffdfae,stroke:#ae6324,color:#252018
@@ -29,7 +31,7 @@ flowchart TD
     classDef state fill:#d0ecd6,stroke:#487852,color:#17291b
     class F,E event
     class L,M,T,A,X effect
-    class B,U,W,C state
+    class B,U,W,H,C state
 ```
 
 - [SessionCoordinator.swift](../Sources/SessionCoordinator/SessionCoordinator.swift) вычисляет актуальное состояние и обрабатывает истёкший отдых при задержке планового callback. Если сон прошёл через конец отдыха, оболочка получает уже актуальное состояние и не включает блокировку задним числом.
