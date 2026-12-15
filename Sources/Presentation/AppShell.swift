@@ -205,7 +205,7 @@ public final class AppShell: NSObject, NSApplicationDelegate, NSMenuDelegate {
                             Text("Это хорошее время для обеденного перерыва")
                         }
                     }
-                    Button("Начать концентрацию") { [weak self] in
+                    Button("Продолжить") { [weak self] in
                         self?.coordinator.continueAfterRest()
                     }
                     .disabled(!waiting)
