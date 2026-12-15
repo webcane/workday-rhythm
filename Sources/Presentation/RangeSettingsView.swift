@@ -1,3 +1,4 @@
+import AppKit
 import SessionCoordinator
 import SwiftUI
 
@@ -7,6 +8,8 @@ struct RangeSettingsDraft: Equatable {
         let isStart: Bool
         var minimum: Int
         var maximum: Int
+        var minimumTime: String
+        var maximumTime: String
         var step: Int
         private(set) var effectiveScale: DailyProgramRulesSnapshot.SteppedRange
 
@@ -16,18 +19,36 @@ struct RangeSettingsDraft: Equatable {
             effectiveScale = scale
             minimum = scale.range.lowerBound
             maximum = scale.range.upperBound
+            minimumTime = Self.clock(minimum)
+            maximumTime = Self.clock(maximum)
             step = scale.step
         }
 
         private var validatedScale: DailyProgramRulesSnapshot.SteppedRange? {
-            DailyProgramRulesSnapshot.validatedScale(
-                minimum: minimum, maximum: maximum, step: step, isStart: isStart)
+            guard let lower = isStart ? Self.parseTime(minimumTime) : minimum,
+                let upper = isStart ? Self.parseTime(maximumTime) : maximum
+            else { return nil }
+            return DailyProgramRulesSnapshot.validatedScale(
+                minimum: lower, maximum: upper, step: step, isStart: isStart)
         }
 
         var hasError: Bool { validatedScale == nil }
 
         mutating func updateScale() {
             if let validatedScale { effectiveScale = validatedScale }
+        }
+
+        private static func parseTime(_ value: String) -> Int? {
+            let parts = value.split(separator: ":", omittingEmptySubsequences: false)
+            guard parts.count == 2, (1...2).contains(parts[0].count), parts[1].count == 2,
+                parts.allSatisfy({ $0.utf8.allSatisfy { (48...57).contains($0) } }),
+                let hour = Int(parts[0]), let minute = Int(parts[1]), hour < 24, minute < 60
+            else { return nil }
+            return hour * 60 + minute
+        }
+
+        private static func clock(_ value: Int) -> String {
+            String(format: "%02d:%02d", value / 60, value % 60)
         }
 
     }
@@ -72,8 +93,8 @@ struct RangeSettingsView: View {
                     GridRow {
                         Text(row.title)
                         if row.isStart {
-                            time("Минимум", value: binding(index, \.minimum))
-                            time("Максимум", value: binding(index, \.maximum))
+                            time("Минимум", value: binding(index, \.minimumTime))
+                            time("Максимум", value: binding(index, \.maximumTime))
                         } else {
                             number("\(row.title), минимум", value: binding(index, \.minimum))
                             number("\(row.title), максимум", value: binding(index, \.maximum))
@@ -97,7 +118,9 @@ struct RangeSettingsView: View {
         .frame(maxWidth: .infinity, alignment: .leading)
     }
 
-    private func binding(_ index: Int, _ keyPath: WritableKeyPath<RangeSettingsDraft.Row, Int>) -> Binding<Int> {
+    private func binding<Value>(_ index: Int, _ keyPath: WritableKeyPath<RangeSettingsDraft.Row, Value>) -> Binding<
+        Value
+    > {
         Binding(
             get: { draft.rows[index][keyPath: keyPath] },
             set: { value in
@@ -106,31 +129,9 @@ struct RangeSettingsView: View {
             })
     }
 
-    private func time(_ label: String, value: Binding<Int>) -> some View {
-        HStack(spacing: DesignTokens.Space.tiny) {
-            timePart(
-                "Начало дня, \(label.lowercased()), часы", range: 0...23,
-                selection: Binding(
-                    get: { value.wrappedValue / 60 },
-                    set: { value.wrappedValue = $0 * 60 + value.wrappedValue % 60 }))
-            Text(":").accessibilityHidden(true)
-            timePart(
-                "Начало дня, \(label.lowercased()), минуты", range: 0...59,
-                selection: Binding(
-                    get: { value.wrappedValue % 60 },
-                    set: { value.wrappedValue = value.wrappedValue / 60 * 60 + $0 }))
-        }
-    }
-
-    private func timePart(_ label: String, range: ClosedRange<Int>, selection: Binding<Int>) -> some View {
-        Picker(label, selection: selection) {
-            ForEach(range, id: \.self) { value in
-                Text(String(format: "%02d", value)).tag(value)
-            }
-        }
-        .pickerStyle(.menu)
-        .labelsHidden()
-        .fixedSize()
+    private func time(_ label: String, value: Binding<String>) -> some View {
+        RangeTimeComboBox(label: "Начало дня, \(label.lowercased())", text: value)
+            .frame(width: 112)
     }
 
     private func number(_ label: String, value: Binding<Int>, maximum: Int = 1440) -> some View {
@@ -147,5 +148,56 @@ struct RangeSettingsView: View {
             .frame(width: 54)
         }
         .accessibilityLabel(label)
+    }
+}
+
+private struct RangeTimeComboBox: NSViewRepresentable {
+    let label: String
+    @Binding var text: String
+
+    func makeNSView(context: Context) -> NSComboBox {
+        let combo = NSComboBox()
+        combo.setAccessibilityLabel(label)
+        combo.addItems(
+            withObjectValues: stride(from: 0, to: 1440, by: 30).map {
+                String(format: "%02d:%02d", $0 / 60, $0 % 60)
+            })
+        combo.numberOfVisibleItems = 8
+        combo.delegate = context.coordinator
+        return combo
+    }
+
+    func updateNSView(_ combo: NSComboBox, context: Context) {
+        context.coordinator.text = $text
+        let displayed = combo.currentEditor()?.string ?? combo.stringValue
+        if displayed != text {
+            if let editor = combo.currentEditor() {
+                editor.string = text
+            } else {
+                combo.stringValue = text
+            }
+        }
+    }
+
+    func makeCoordinator() -> Coordinator { Coordinator(text: $text) }
+
+    final class Coordinator: NSObject, NSComboBoxDelegate {
+        var text: Binding<String>
+
+        init(text: Binding<String>) {
+            self.text = text
+        }
+
+        func controlTextDidChange(_ notification: Notification) {
+            guard let combo = notification.object as? NSComboBox else { return }
+            text.wrappedValue = combo.currentEditor()?.string ?? combo.stringValue
+        }
+
+        func comboBoxSelectionDidChange(_ notification: Notification) {
+            guard let combo = notification.object as? NSComboBox,
+                let selected = combo.objectValueOfSelectedItem as? String
+            else { return }
+            text.wrappedValue = selected
+        }
     }
 }

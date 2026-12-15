@@ -189,6 +189,22 @@ final class SettingsPreviewViewTests: XCTestCase {
         XCTAssertEqual(coordinator.programSettings.otherOverrides, [.init(afterFocusNumber: 4, durationMinutes: 40)])
     }
 
+    func testTimeComboDraftAcceptsCustomMinutesAndRetainsLastValidScaleOnInvalidInput() {
+        var ranges = RangeSettingsDraft(rules: SessionCoordinator.defaultDailyProgramRules)
+        ranges.rows[0].minimumTime = "06:05"
+        ranges.rows[0].maximumTime = "06:35"
+        ranges.rows[0].step = 15
+        ranges.rows[0].updateScale()
+        XCTAssertFalse(ranges.hasErrors)
+        XCTAssertEqual(ranges.rules.startMinutes.range, 365...395)
+        for invalidTime in ["24:00", "06:60", "06:", "-1:00"] {
+            ranges.rows[0].minimumTime = invalidTime
+            ranges.rows[0].updateScale()
+            XCTAssertTrue(ranges.hasErrors)
+            XCTAssertEqual(ranges.rules.startMinutes.range, 365...395)
+        }
+    }
+
     private func makeContext() -> TestContext {
         let suiteName = "SettingsPreviewViewTests.\(UUID().uuidString)"
         let defaults = UserDefaults(suiteName: suiteName)!
