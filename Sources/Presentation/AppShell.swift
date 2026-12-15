@@ -78,6 +78,7 @@ public final class AppShell: NSObject, NSApplicationDelegate, NSMenuDelegate {
     }
 
     private func showSettings() {
+        guard restWindow?.level != RestScreenLock.panelLevel else { return }
         if settingsWindow == nil {
             let window = Self.makeSettingsWindow(coordinator: coordinator)
             window.onClose = { [weak self] in
@@ -88,17 +89,16 @@ public final class AppShell: NSObject, NSApplicationDelegate, NSMenuDelegate {
             settingsWindow = window
         }
         settingsPresentationPending = true
-        updateActivationPolicy()
-        // Дожидаемся выхода из обработки команды меню строки состояния.
+        // Выводим окно после завершения обработки команды меню строки состояния.
         DispatchQueue.main.async { [weak self] in
-            guard let self, settingsPresentationPending else { return }
+            guard let self, settingsPresentationPending, let settingsWindow else { return }
+            updateActivationPolicy()
             let application = NSApplication.shared
             application.unhide(nil)
-            if application.isActive {
-                presentPendingSettings()
-            } else {
-                application.activate()
-            }
+            if settingsWindow.isMiniaturized { settingsWindow.deminiaturize(nil) }
+            settingsWindow.orderFrontRegardless()
+            application.activate()
+            if application.isActive { presentPendingSettings() }
         }
     }
 
