@@ -9,6 +9,7 @@ public final class AppShell: NSObject, NSApplicationDelegate, NSMenuDelegate {
     private var restWindow: NSPanel?
     private let restScreenLock = RestScreenLock()
     private var restWasShown = false
+    private var wasShowingActiveRest = false
     private let coordinator: SessionCoordinator
     private var statusItem: NSStatusItem?
     private var settingsWindow: SettingsWindow?
@@ -17,9 +18,7 @@ public final class AppShell: NSObject, NSApplicationDelegate, NSMenuDelegate {
     private let timerArtwork = MenuBarTimerArtwork()
     private lazy var timerRefresh = MenuBarTimerRefresh { [weak self] in
         guard let self else { return }
-        if !self.coordinator.reconcileExpiredRest() {
-            self.refresh(with: self.coordinator.status)
-        }
+        self.refresh(with: self.coordinator.status)
     }
     private lazy var menuCommands = MenuCommands(
         showSettings: { [weak self] in self?.showSettings() },
@@ -162,14 +161,20 @@ public final class AppShell: NSObject, NSApplicationDelegate, NSMenuDelegate {
     }
 
     private func refresh(with status: SessionStatus) {
+        if status.stage == .rest, status.remainingSeconds == 0, coordinator.reconcileExpiredRest() {
+            return
+        }
         updateStatusItem(with: status)
         guard let makeRestWindow else { return }
+        let activeRest = status.stage == .rest && (status.remainingSeconds ?? 0) > 0
         let waiting = status.stage == .awaitingConfirmation
-        if status.stage != .rest {
+        let showedActiveRest = wasShowingActiveRest
+        wasShowingActiveRest = activeRest
+        if !activeRest {
             restScreenLock.end()
             restWindow?.level = .normal
         }
-        guard status.stage == .rest || (waiting && coordinator.completedRest) else {
+        guard activeRest || (waiting && coordinator.completedRest) else {
             restWindow?.orderOut(nil)
             if restWasShown {
                 restWasShown = false
@@ -179,7 +184,7 @@ public final class AppShell: NSObject, NSApplicationDelegate, NSMenuDelegate {
         }
         let panel = restWindow ?? makeRestWindow()
         panel.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary]
-        if status.stage == .rest {
+        if activeRest {
             panel.level = RestScreenLock.panelLevel
         }
         restWindow = panel
@@ -209,13 +214,13 @@ public final class AppShell: NSObject, NSApplicationDelegate, NSMenuDelegate {
                 .padding(24)
                 .frame(width: 420, height: 240)
         )
-        if !restWasShown {
+        if !restWasShown || (waiting && showedActiveRest) {
             restWasShown = true
             updateActivationPolicy()
             NSApplication.shared.activate()
             panel.makeKeyAndOrderFront(nil)
         }
-        if status.stage == .rest { restScreenLock.begin() }
+        if activeRest { restScreenLock.begin() }
     }
 
     private func updateActivationPolicy() {

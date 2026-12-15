@@ -30,15 +30,18 @@ final class RestScreenLock {
             cover.orderFrontRegardless()
             return cover
         }
-        for cover in covers { cover.orderOut(nil) }
+        let oldCovers = covers
         covers = newCovers
+        for cover in oldCovers { cover.close() }
     }
 
     func end() {
         guard let previousOptions else { return }
-        for cover in covers { cover.orderOut(nil) }
-        covers.removeAll()
-        NSApplication.shared.presentationOptions = previousOptions
+        // AppKit может сообщить об изменении экранов во время восстановления.
         self.previousOptions = nil
+        let oldCovers = covers
+        covers.removeAll()
+        for cover in oldCovers { cover.close() }
+        NSApplication.shared.presentationOptions = previousOptions
     }
 }

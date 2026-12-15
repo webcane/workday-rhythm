@@ -119,13 +119,13 @@ final class SettingsPreviewViewTests: XCTestCase {
         let selection = SettingsPanelSelection()
         let view = SettingsPreviewView(coordinator: coordinator, selection: selection, close: {})
         var ranges = RangeSettingsDraft(rules: coordinator.dailyProgramRules)
-        ranges.rows[1].step = "0"
+        ranges.rows[1].step = 0
         ranges.rows[1].updateScale()
         XCTAssertTrue(ranges.hasErrors)
         XCTAssertEqual(ranges.rules.focusScale.step, 5)
         for index in [1, 2] {
-            ranges.rows[index].minimum = "1"
-            ranges.rows[index].step = "1"
+            ranges.rows[index].minimum = 1
+            ranges.rows[index].step = 1
             ranges.rows[index].updateScale()
         }
         selection.panel = .ranges
@@ -173,7 +173,7 @@ final class SettingsPreviewViewTests: XCTestCase {
         try coordinator.saveSettings(settings, rules: coordinator.dailyProgramRules, morningNotifications: false)
 
         var ranges = RangeSettingsDraft(rules: coordinator.dailyProgramRules)
-        ranges.rows[3].minimum = "40"
+        ranges.rows[3].minimum = 40
         ranges.rows[3].updateScale()
         var draft = DailyProgramDraft(settings: coordinator.programSettings)
         XCTAssertNotNil(coordinator.scheduleError(for: draft.settings, rules: ranges.rules))
