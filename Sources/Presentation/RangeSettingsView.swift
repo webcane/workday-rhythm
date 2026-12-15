@@ -102,7 +102,7 @@ struct RangeSettingsView: View {
                             Text("Шаг, мин")
                         }
                     }
-                    GridRow {
+                    GridRow(alignment: .top) {
                         Label(row.title, systemImage: row.symbol)
                             .font(DesignTokens.Typography.sectionTitle)
                             .accessibilityAddTraits(.isHeader)
