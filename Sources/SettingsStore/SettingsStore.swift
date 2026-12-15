@@ -28,20 +28,23 @@ public final class SettingsStore {
         loadConfiguredProgram().program
     }
 
-    public func loadConfiguredProgram() -> (program: DailyProgram, rules: DailyProgramRules) {
+    public func loadConfiguredProgram() -> (
+        program: DailyProgram, rules: DailyProgramRules, unassignedBreakMinutes: Int?
+    ) {
         let legacy = loadLegacyProgram()
         guard let data = defaults.data(forKey: Key.configuredProgram),
             let record = try? decoder.decode(ConfiguredProgram.self, from: data),
             let rules = record.rules,
             let program = try? record.makeProgram(rules: rules, preserving: legacy)
-        else { return (legacy, .standard) }
-        return (program, rules)
+        else { return (legacy, .standard, nil) }
+        return (program, rules, record.unassignedBreakMinutes)
     }
 
     public func saveConfiguredProgram(
-        _ program: DailyProgram, rules: DailyProgramRules, alerts: AlertSettings? = nil
+        _ program: DailyProgram, rules: DailyProgramRules, alerts: AlertSettings? = nil,
+        unassignedBreakMinutes: Int? = nil
     ) throws {
-        let record = ConfiguredProgram(program: program, rules: rules)
+        let record = ConfiguredProgram(program: program, rules: rules, unassignedBreakMinutes: unassignedBreakMinutes)
         _ = try record.makeProgram(rules: rules, preserving: loadLegacyProgram())
         let data = try encoder.encode(record)
         let alertData = try alerts.map { try encoder.encode($0) }
@@ -127,8 +130,9 @@ public final class SettingsStore {
         let dayHours: Int
         let durations: [WorkdayDefaults]
         let overrides: [RestDurationOverride]
+        let unassignedBreakMinutes: Int?
 
-        init(program: DailyProgram, rules: DailyProgramRules) {
+        init(program: DailyProgram, rules: DailyProgramRules, unassignedBreakMinutes: Int?) {
             start = Scale(rules.startMinutes)
             focus = Scale(rules.focusScale)
             rest = Scale(rules.restScale)
@@ -137,6 +141,7 @@ public final class SettingsStore {
             dayHours = program.dayHours
             durations = program.defaults
             overrides = program.restDurationOverrides
+            self.unassignedBreakMinutes = unassignedBreakMinutes
         }
 
         var rules: DailyProgramRules? {

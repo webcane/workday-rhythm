@@ -29,12 +29,12 @@ public struct DailyProgramSettings: Equatable, Sendable {
         self.otherOverrides = otherOverrides
     }
 
-    init(program: DailyProgram) {
+    init(program: DailyProgram, unassignedBreakMinutes: Int? = nil) {
         startMinutes = program.startMinutes
         dayHours = program.dayHours
         focusMinutes = program.duration(for: .focus)
         restMinutes = program.duration(for: .rest)
-        longBreakMinutes = program.restDurationOverrides.first?.durationMinutes ?? 60
+        longBreakMinutes = program.restDurationOverrides.first?.durationMinutes ?? unassignedBreakMinutes ?? 60
         longBreakAfter = program.restDurationOverrides.first?.afterFocusNumber
         otherOverrides =
             program.restDurationOverrides.count > 1

@@ -8,6 +8,24 @@ import XCTest
 
 @MainActor
 final class SettingsPreviewViewTests: XCTestCase {
+    func testReopeningKeepsDurationOfUnassignedLongBreak() throws {
+        let context = makeContext()
+        defer { context.defaults.removePersistentDomain(forName: context.suiteName) }
+        let original = context.coordinator.programSettings
+        var draft = DailyProgramDraft(settings: original)
+        draft.longBreakMinutes = 75
+        draft.longBreakAfter = nil
+
+        let view = SettingsPreviewView(coordinator: context.coordinator, close: {})
+        XCTAssertNil(view.save(draft.settings))
+
+        let reopened = SessionCoordinator(
+            settings: SettingsStore(defaults: context.defaults), integration: SettingsTestMacIntegration())
+        let reopenedDraft = DailyProgramDraft(settings: reopened.programSettings)
+        XCTAssertNil(reopenedDraft.longBreakAfter)
+        XCTAssertEqual(reopenedDraft.longBreakMinutes, 75)
+    }
+
     func testSharedSaveTurnsMorningNotificationsOff() throws {
         let context = makeContext()
         defer { context.defaults.removePersistentDomain(forName: context.suiteName) }

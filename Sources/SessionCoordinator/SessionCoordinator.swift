@@ -47,7 +47,8 @@ public final class SessionCoordinator {
     }
 
     public var programSettings: DailyProgramSettings {
-        DailyProgramSettings(program: settings.loadProgram())
+        let current = settings.loadConfiguredProgram()
+        return DailyProgramSettings(program: current.program, unassignedBreakMinutes: current.unassignedBreakMinutes)
     }
 
     /// Ограничения формы как независимый от Program снимок.
@@ -233,7 +234,8 @@ public final class SessionCoordinator {
         let changedPreference = morningNotificationsEnabled != morningNotifications
         try settings.saveConfiguredProgram(
             program, rules: proposed,
-            alerts: .init(morningNotificationsEnabled: morningNotifications))
+            alerts: .init(morningNotificationsEnabled: morningNotifications),
+            unassignedBreakMinutes: values.longBreakAfter == nil ? values.longBreakMinutes : nil)
         if program != current.program {
             applySavedProgram(program)
         } else {
