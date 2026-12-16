@@ -42,7 +42,7 @@ verify_tag
 
 if [ -z "$release" ]; then
     gh release create "$tag" --repo "$GITHUB_REPOSITORY" --verify-tag --draft \
-        --title "Сборка $tag" --notes-file "$notes"
+        --title "Workday Rhythm v0.$GITHUB_RUN_NUMBER" --notes-file "$notes"
 fi
 
 gh release upload "$tag" "$archive" --repo "$GITHUB_REPOSITORY" --clobber

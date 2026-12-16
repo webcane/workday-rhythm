@@ -59,7 +59,7 @@ DEVELOPER_DIR=/Applications/Xcode.app/Contents/Developer swift test
 
 ## Скачиваемая сборка
 
-Откройте [GitHub Releases](https://github.com/webcane/workday-rhythm/releases) и скачайте `Workday-Rhythm.zip` из раздела Assets нужной сборки. Тег `build-<SHA>` указывает на исходный коммит. Архитектура и минимальная версия macOS указаны в заметках выпуска.
+Откройте [GitHub Releases](https://github.com/webcane/workday-rhythm/releases) и скачайте `Workday-Rhythm.zip` из раздела Assets нужной сборки. Название релиза имеет формат `Workday Rhythm v0.<N>`, где `N` — порядковый номер запуска workflow «Публикация сборки». Проверки pull request и неуспешные запуски могут оставлять пропуски в номерах релизов. Тег `build-<SHA>` указывает на исходный коммит. Архитектура и минимальная версия macOS указаны в заметках выпуска.
 
 Распакуйте ZIP, переместите `Workday Rhythm.app` в «Программы» и откройте его в Finder. Значок приложения появится в строке меню. Сборка использует подпись ad-hoc. Gatekeeper может заблокировать запуск скачанного приложения.
 
