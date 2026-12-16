@@ -30,6 +30,8 @@ Workday Rhythm решает эту проблему: таймер настраи
 
 ## Скачать для macOS
 
+[Установить через Homebrew](docs/development.md#установка-через-homebrew).
+
 Архивы для проверенных коммитов ветки `main` доступны в [GitHub Releases](https://github.com/webcane/workday-rhythm/releases). Порядок запуска описан в [инструкции разработки](docs/development.md#скачиваемая-сборка).
 
 ## Тесты

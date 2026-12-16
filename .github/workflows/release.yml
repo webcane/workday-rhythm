@@ -69,3 +69,11 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: bash scripts/publish-release.sh "$RUNNER_TEMP/Workday-Rhythm.zip" "$RUNNER_TEMP/release-notes.md"
+      - name: Подготовить cask из опубликованного архива
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: bash scripts/prepare-cask.sh "$RUNNER_TEMP/workday-rhythm.rb"
+      - name: Обновить Homebrew tap
+        env:
+          HOMEBREW_TAP_DEPLOY_KEY: ${{ secrets.HOMEBREW_TAP_DEPLOY_KEY }}
+        run: bash scripts/publish-cask.sh "$RUNNER_TEMP/workday-rhythm.rb"
