@@ -27,3 +27,45 @@ jobs:
         run: swift build
       - name: Запустить тесты
         run: swift test
+
+  release:
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    needs: check
+    runs-on: macos-26
+    permissions:
+      contents: write
+    concurrency:
+      group: release-${{ github.sha }}
+      cancel-in-progress: false
+    env:
+      DEVELOPER_DIR: /Applications/Xcode_26.6.app/Contents/Developer
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - name: Собрать и проверить архив
+        run: |
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          test "$(xcodebuild -version | head -n 1)" = 'Xcode 26.6'
+          swift --version | grep -F 'Apple Swift version 6.3.3'
+          ./scripts/build-app.sh
+          archive="$RUNNER_TEMP/Workday-Rhythm.zip"
+          ditto -c -k --keepParent '.build/Workday Rhythm.app' "$archive"
+          restored=$(mktemp -d)
+          ditto -x -k "$archive" "$restored"
+          app="$restored/Workday Rhythm.app"
+          plist="$app/Contents/Info.plist"
+          cmp scripts/app-info.plist "$plist"
+          executable=$(/usr/libexec/PlistBuddy -c 'Print CFBundleExecutable' "$plist")
+          test -x "$app/Contents/MacOS/$executable"
+          codesign --verify --strict "$app"
+          {
+            printf 'Коммит: `%s`\n\n' "$GITHUB_SHA"
+            printf 'Архитектура: %s\n\n' "$(lipo -archs "$app/Contents/MacOS/$executable")"
+            printf 'Минимальная версия macOS: %s\n' "$(/usr/libexec/PlistBuddy -c 'Print LSMinimumSystemVersion' "$plist")"
+          } > "$RUNNER_TEMP/release-notes.md"
+      - name: Опубликовать GitHub Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: bash scripts/publish-release.sh "$RUNNER_TEMP/Workday-Rhythm.zip" "$RUNNER_TEMP/release-notes.md"
