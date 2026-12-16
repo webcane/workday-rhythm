@@ -8,21 +8,19 @@ fail() {
 
 output=$1
 [[ $GITHUB_SHA =~ ^[0-9a-f]{40}$ ]] || fail "Некорректный SHA сборки."
-tag="build-$GITHUB_SHA"
+tag=$GITHUB_REF_NAME
+[[ $tag =~ ^v(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$ ]] || fail "Ожидается тег vMAJOR.MINOR.PATCH."
+version=${tag#v}
 asset=Workday-Rhythm.zip
 work=$(mktemp -d)
 trap 'rm -rf "$work"' EXIT
 
 commit=$(gh api "repos/$GITHUB_REPOSITORY/commits/$tag" --jq .sha)
 [[ $commit == "$GITHUB_SHA" ]] || fail "Тег $tag указывает на другой коммит."
-release=$(gh release view "$tag" --repo "$GITHUB_REPOSITORY" --json isDraft,name,assets)
+release=$(gh release view "$tag" --repo "$GITHUB_REPOSITORY" --json isDraft,assets)
 jq -e --arg asset "$asset" '
     .isDraft == false and any(.assets[]; .name == $asset and .size > 0)
 ' <<< "$release" >/dev/null || fail "Релиз $tag не содержит опубликованного архива $asset."
-
-title=$(jq -r .name <<< "$release")
-[[ $title =~ ^Workday\ Rhythm\ v(0\.[1-9][0-9]*)$ ]] || fail "Не удалось определить версию из названия релиза."
-version=${BASH_REMATCH[1]}
 
 gh release download "$tag" --repo "$GITHUB_REPOSITORY" --pattern "$asset" --dir "$work"
 checksum=$(shasum -a 256 "$work/$asset" | cut -d ' ' -f 1)
@@ -57,7 +55,7 @@ cask "workday-rhythm" do
   version "$version,$GITHUB_SHA"
   sha256 "$checksum"
 
-  url "https://github.com/$GITHUB_REPOSITORY/releases/download/build-#{version.csv.second}/$asset"
+  url "https://github.com/$GITHUB_REPOSITORY/releases/download/v#{version.csv.first}/$asset"
   name "Workday Rhythm"
   desc "Таймер рабочего дня для macOS"
   homepage "https://github.com/$GITHUB_REPOSITORY"

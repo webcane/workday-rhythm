@@ -28,3 +28,7 @@ run: app
     open '.build/Workday Rhythm.app'
 
 check: lint names build test
+
+[positional-arguments]
+release version:
+    bash scripts/tag-release.sh "$1"

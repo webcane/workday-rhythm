@@ -1,0 +1,13 @@
+name: Проверка
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+jobs:
+  check:
+    uses: ./.github/workflows/ci-jobs.yml

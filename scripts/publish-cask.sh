@@ -7,17 +7,17 @@ cask=Casks/workday-rhythm.rb
 work=$(mktemp -d)
 trap 'rm -rf "$work"' EXIT
 
-cask_build_number() {
-    local number
-    number=$(sed -nE 's/^  version "0\.([1-9][0-9]*),[0-9a-f]{40}"$/\1/p' "$1")
-    [[ $number =~ ^[1-9][0-9]*$ ]] || {
-        printf 'Не удалось определить номер сборки в %s.\n' "$1" >&2
+cask_version() {
+    local version
+    version=$(sed -nE 's/^  version "([0-9]+\.[0-9]+(\.[0-9]+)?),[0-9a-f]{40}"$/\1/p' "$1")
+    [[ $version =~ ^[0-9]+\.[0-9]+(\.[0-9]+)?$ ]] || {
+        printf 'Не удалось определить версию в %s.\n' "$1" >&2
         return 1
     }
-    printf '%s\n' "$number"
+    printf '%s\n' "$version"
 }
 
-new_number=$(cask_build_number "$candidate")
+new_version=$(cask_version "$candidate")
 if [[ -n ${HOMEBREW_TAP_DEPLOY_KEY:-} ]]; then
     umask 077
     printf '%s\n' "$HOMEBREW_TAP_DEPLOY_KEY" > "$work/key"
@@ -36,17 +36,18 @@ current="$work/tap/$cask"
 
 for attempt in 1 2 3; do
     if [[ -f $current ]]; then
-        current_number=$(cask_build_number "$current")
-        if (( current_number > new_number )); then
-            printf 'В tap уже опубликована более новая версия 0.%s.\n' "$current_number"
+        current_version=$(cask_version "$current")
+        order=$(ruby -rrubygems -e 'puts Gem::Version.new(ARGV[0]) <=> Gem::Version.new(ARGV[1])' "$current_version" "$new_version")
+        if (( order > 0 )); then
+            printf 'В tap уже опубликована более новая версия %s.\n' "$current_version"
             exit 0
         fi
-        if (( current_number == new_number )); then
+        if [[ $current_version == "$new_version" ]]; then
             if cmp -s "$candidate" "$current"; then
-                printf 'Версия 0.%s уже опубликована.\n' "$new_number"
+                printf 'Версия %s уже опубликована.\n' "$new_version"
                 exit 0
             fi
-            printf 'Данные версии 0.%s расходятся с опубликованным cask.\n' "$new_number" >&2
+            printf 'Данные версии %s расходятся с опубликованным cask.\n' "$new_version" >&2
             exit 1
         fi
     fi
@@ -56,7 +57,7 @@ for attempt in 1 2 3; do
     git -C "$work/tap" add -- "$cask"
     git -C "$work/tap" -c user.name='github-actions[bot]' \
         -c user.email='41898282+github-actions[bot]@users.noreply.github.com' \
-        commit -m "Обновить Workday Rhythm до 0.$new_number"
+        commit -m "Обновить Workday Rhythm до $new_version"
     if git -C "$work/tap" push origin "HEAD:refs/heads/$branch"; then
         exit 0
     fi

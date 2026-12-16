@@ -4,7 +4,7 @@ set -euo pipefail
 archive=$1
 notes=$2
 asset=${archive##*/}
-tag="build-$GITHUB_SHA"
+tag=$GITHUB_REF_NAME
 repo="repos/$GITHUB_REPOSITORY"
 size=$(stat -f '%z' "$archive")
 
@@ -34,15 +34,11 @@ if [ -n "$release" ] && [ "$(printf '%s' "$release" | jq -r .draft)" = false ]; 
     exit 0
 fi
 
-refs=$(gh api "$repo/git/matching-refs/tags/$tag")
-if printf '%s' "$refs" | jq -e --arg ref "refs/tags/$tag" 'all(.[]; .ref != $ref)' >/dev/null; then
-    gh api "$repo/git/refs" -f ref="refs/tags/$tag" -f sha="$GITHUB_SHA" >/dev/null
-fi
 verify_tag
 
 if [ -z "$release" ]; then
     gh release create "$tag" --repo "$GITHUB_REPOSITORY" --verify-tag --draft \
-        --title "Workday Rhythm v0.$GITHUB_RUN_NUMBER" --notes-file "$notes"
+        --title "Workday Rhythm $tag" --notes-file "$notes"
 fi
 
 gh release upload "$tag" "$archive" --repo "$GITHUB_REPOSITORY" --clobber
