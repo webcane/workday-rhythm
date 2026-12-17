@@ -13,7 +13,7 @@ final class SettingsWindow: NSWindow, NSWindowDelegate, NSToolbarDelegate {
     let selection = SettingsPanelSelection()
 
     func installPanels() {
-        let toolbar = NSToolbar(identifier: "settings")
+        let toolbar = NSToolbar(identifier: NSToolbar.Identifier(UUID().uuidString))
         toolbar.delegate = self
         self.toolbar = toolbar
         toolbar.selectedItemIdentifier = programPanel
@@ -24,11 +24,11 @@ final class SettingsWindow: NSWindow, NSWindowDelegate, NSToolbarDelegate {
     }
 
     func toolbarSelectableItemIdentifiers(_ toolbar: NSToolbar) -> [NSToolbarItem.Identifier] {
-        [programPanel, rangesPanel, signalsPanel]
+        toolbarAllowedItemIdentifiers(toolbar)
     }
 
     func toolbarDefaultItemIdentifiers(_ toolbar: NSToolbar) -> [NSToolbarItem.Identifier] {
-        [programPanel, rangesPanel, signalsPanel]
+        [programPanel, signalsPanel]
     }
 
     func toolbar(
@@ -52,12 +52,16 @@ final class SettingsWindow: NSWindow, NSWindowDelegate, NSToolbarDelegate {
     }
 
     @objc private func selectPanel(_ item: NSToolbarItem) {
-        switch item.itemIdentifier {
+        selectPanel(identifier: item.itemIdentifier)
+    }
+
+    private func selectPanel(identifier: NSToolbarItem.Identifier) {
+        switch identifier {
         case rangesPanel: selection.panel = .ranges
         case signalsPanel: selection.panel = .signals
         default: selection.panel = .schedule
         }
-        toolbar?.selectedItemIdentifier = item.itemIdentifier
+        toolbar?.selectedItemIdentifier = identifier
     }
 
     private var minimumFrameSize: NSSize?
@@ -90,6 +94,26 @@ final class SettingsWindow: NSWindow, NSWindowDelegate, NSToolbarDelegate {
             target.origin.y = min(max(target.minY, screenFrame.minY), screenFrame.maxY - minimum.height)
         }
         setFrame(target, display: false)
+    }
+
+    override func performKeyEquivalent(with event: NSEvent) -> Bool {
+        let modifiers = event.modifierFlags.intersection([.shift, .command, .control, .option])
+        guard attachedSheet == nil, modifiers == [.option, .command],
+            event.charactersIgnoringModifiers?.lowercased() == "d", let toolbar
+        else {
+            return super.performKeyEquivalent(with: event)
+        }
+        guard !event.isARepeat else { return true }
+        if let index = toolbar.items.firstIndex(where: { $0.itemIdentifier == rangesPanel }) {
+            if selection.panel == .ranges {
+                selectPanel(identifier: programPanel)
+            }
+            toolbar.removeItem(at: index)
+        } else {
+            toolbar.insertItem(withItemIdentifier: rangesPanel, at: 1)
+            selectPanel(identifier: rangesPanel)
+        }
+        return true
     }
 
     override func sendEvent(_ event: NSEvent) {

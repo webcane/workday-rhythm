@@ -13,11 +13,14 @@ final class SettingsWindowTests: XCTestCase {
         let application = NSApplication.shared
         let window = makeSettingsWindow()
         let initialHeight = window.frame.height
+        XCTAssertEqual(window.toolbar?.items.map(\.label), ["Расписание", "Сигналы"])
+        try toggleRanges(in: window)
+        XCTAssertEqual(window.selection.panel, .ranges)
         let items = try XCTUnwrap(window.toolbar?.items)
         let signals = try XCTUnwrap(items.first { $0.label == "Сигналы" })
         let ranges = try XCTUnwrap(items.first { $0.label == "Диапазоны" })
         let program = try XCTUnwrap(items.first { $0.label == "Расписание" })
-        XCTAssertEqual(window.toolbar?.selectedItemIdentifier, program.itemIdentifier)
+        XCTAssertEqual(window.toolbar?.selectedItemIdentifier, ranges.itemIdentifier)
         XCTAssertTrue(application.sendAction(try XCTUnwrap(signals.action), to: signals.target, from: signals))
         XCTAssertEqual(window.selection.panel, .signals)
         XCTAssertEqual(window.toolbar?.selectedItemIdentifier, signals.itemIdentifier)
@@ -29,6 +32,19 @@ final class SettingsWindowTests: XCTestCase {
         XCTAssertTrue(application.sendAction(try XCTUnwrap(program.action), to: program.target, from: program))
         XCTAssertEqual(window.toolbar?.selectedItemIdentifier, program.itemIdentifier)
         XCTAssertTrue(window.contentView is NSHostingView<SettingsPreviewView>)
+        try toggleRanges(in: window)
+        XCTAssertEqual(window.toolbar?.items.map(\.label), ["Расписание", "Сигналы"])
+        try toggleRanges(in: window)
+        try toggleRanges(in: window, isRepeat: true)
+        XCTAssertEqual(window.selection.panel, .ranges)
+        try toggleRanges(in: window)
+        XCTAssertEqual(window.selection.panel, .schedule)
+        XCTAssertEqual(window.toolbar?.selectedItemIdentifier, program.itemIdentifier)
+        try toggleRanges(in: window)
+        window.close()
+        let reopenedWindow = makeSettingsWindow()
+        XCTAssertEqual(reopenedWindow.toolbar?.items.map(\.label), ["Расписание", "Сигналы"])
+        XCTAssertEqual(reopenedWindow.selection.panel, .schedule)
     }
 
     @MainActor
@@ -120,6 +136,7 @@ final class SettingsWindowTests: XCTestCase {
                 otherOverrides: [.init(afterFocusNumber: 4, durationMinutes: 40)]),
             rules: coordinator.dailyProgramRules, morningNotifications: false)
         let window = AppShell.makeSettingsWindow(coordinator: coordinator)
+        try toggleRanges(in: window)
         let visibleFrame = NSRect(x: 0, y: 0, width: 800, height: 600)
         window.updateSizeLimits(screenFrame: visibleFrame)
         let content = try XCTUnwrap(window.contentView)
@@ -178,6 +195,16 @@ final class SettingsWindowTests: XCTestCase {
             height(valid, ranges: invalidRanges, showsRanges: true, saveError: "Не удалось сохранить программу."),
             initialHeight, accuracy: 0.5)
         XCTAssertLessThan(initialHeight, 540)
+    }
+
+    @MainActor
+    private func toggleRanges(in window: SettingsWindow, isRepeat: Bool = false) throws {
+        let event = try XCTUnwrap(
+            NSEvent.keyEvent(
+                with: .keyDown, location: .zero, modifierFlags: [.option, .command], timestamp: 0,
+                windowNumber: window.windowNumber, context: nil, characters: "∂", charactersIgnoringModifiers: "d",
+                isARepeat: isRepeat, keyCode: 2))
+        XCTAssertTrue(window.performKeyEquivalent(with: event))
     }
 
     @MainActor
