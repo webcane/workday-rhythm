@@ -35,8 +35,10 @@ final class SettingsWindowTests: XCTestCase {
         try toggleRanges(in: window)
         XCTAssertEqual(window.toolbar?.items.map(\.label), ["Расписание", "Сигналы"])
         try toggleRanges(in: window)
-        try toggleRanges(in: window, isRepeat: true)
         XCTAssertEqual(window.selection.panel, .ranges)
+        XCTAssertTrue(application.sendAction(try XCTUnwrap(program.action), to: program.target, from: program))
+        XCTAssertEqual(window.selection.panel, .schedule)
+        XCTAssertEqual(window.toolbar?.items.map(\.label), ["Расписание", "Диапазоны", "Сигналы"])
         try toggleRanges(in: window)
         XCTAssertEqual(window.selection.panel, .schedule)
         XCTAssertEqual(window.toolbar?.selectedItemIdentifier, program.itemIdentifier)
@@ -198,13 +200,13 @@ final class SettingsWindowTests: XCTestCase {
     }
 
     @MainActor
-    private func toggleRanges(in window: SettingsWindow, isRepeat: Bool = false) throws {
+    private func toggleRanges(in window: SettingsWindow) throws {
+        let program = try XCTUnwrap(window.toolbar?.items.first { $0.label == "Расписание" })
         let event = try XCTUnwrap(
-            NSEvent.keyEvent(
-                with: .keyDown, location: .zero, modifierFlags: [.option, .command], timestamp: 0,
-                windowNumber: window.windowNumber, context: nil, characters: "∂", charactersIgnoringModifiers: "d",
-                isARepeat: isRepeat, keyCode: 2))
-        XCTAssertTrue(window.performKeyEquivalent(with: event))
+            NSEvent.mouseEvent(
+                with: .leftMouseUp, location: .zero, modifierFlags: .option, timestamp: 0,
+                windowNumber: window.windowNumber, context: nil, eventNumber: 0, clickCount: 1, pressure: 0))
+        window.selectPanel(program, event: event)
     }
 
     @MainActor

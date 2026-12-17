@@ -52,6 +52,24 @@ final class SettingsWindow: NSWindow, NSWindowDelegate, NSToolbarDelegate {
     }
 
     @objc private func selectPanel(_ item: NSToolbarItem) {
+        selectPanel(item, event: NSApp.currentEvent)
+    }
+
+    func selectPanel(_ item: NSToolbarItem, event: NSEvent?) {
+        if item.itemIdentifier == programPanel, let event,
+            event.type == .leftMouseDown || event.type == .leftMouseUp,
+            event.modifierFlags.intersection([.shift, .command, .control, .option]) == .option,
+            let toolbar
+        {
+            if let index = toolbar.items.firstIndex(where: { $0.itemIdentifier == rangesPanel }) {
+                selectPanel(identifier: programPanel)
+                toolbar.removeItem(at: index)
+            } else {
+                toolbar.insertItem(withItemIdentifier: rangesPanel, at: 1)
+                selectPanel(identifier: rangesPanel)
+            }
+            return
+        }
         selectPanel(identifier: item.itemIdentifier)
     }
 
@@ -94,26 +112,6 @@ final class SettingsWindow: NSWindow, NSWindowDelegate, NSToolbarDelegate {
             target.origin.y = min(max(target.minY, screenFrame.minY), screenFrame.maxY - minimum.height)
         }
         setFrame(target, display: false)
-    }
-
-    override func performKeyEquivalent(with event: NSEvent) -> Bool {
-        let modifiers = event.modifierFlags.intersection([.shift, .command, .control, .option])
-        guard attachedSheet == nil, modifiers == [.option, .command],
-            event.charactersIgnoringModifiers?.lowercased() == "d", let toolbar
-        else {
-            return super.performKeyEquivalent(with: event)
-        }
-        guard !event.isARepeat else { return true }
-        if let index = toolbar.items.firstIndex(where: { $0.itemIdentifier == rangesPanel }) {
-            if selection.panel == .ranges {
-                selectPanel(identifier: programPanel)
-            }
-            toolbar.removeItem(at: index)
-        } else {
-            toolbar.insertItem(withItemIdentifier: rangesPanel, at: 1)
-            selectPanel(identifier: rangesPanel)
-        }
-        return true
     }
 
     override func sendEvent(_ event: NSEvent) {
