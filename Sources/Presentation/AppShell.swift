@@ -236,8 +236,13 @@ public final class AppShell: NSObject, NSApplicationDelegate, NSMenuDelegate {
     private func updateActivationPolicy() {
         let application = NSApplication.shared
         let policy: NSApplication.ActivationPolicy = restWasShown || settingsWindow != nil ? .regular : .accessory
-        if application.activationPolicy() != policy {
-            application.setActivationPolicy(policy)
+        guard application.activationPolicy() != policy, application.setActivationPolicy(policy) else { return }
+        if policy == .regular,
+            let iconFile = Bundle.main.object(forInfoDictionaryKey: "CFBundleIconFile") as? String,
+            let iconURL = Bundle.main.url(forResource: iconFile, withExtension: nil),
+            let icon = NSImage(contentsOf: iconURL)
+        {
+            application.applicationIconImage = icon
         }
     }
 
