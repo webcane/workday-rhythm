@@ -5,6 +5,7 @@
     <key>CFBundleDevelopmentRegion</key><string>ru</string>
     <key>CFBundleExecutable</key><string>WorkdayRhythmApp</string>
     <key>CFBundleIdentifier</key><string>ru.workdayrhythm.app</string>
+    <key>CFBundleIconFile</key><string>AppIcon.icns</string>
     <key>CFBundleInfoDictionaryVersion</key><string>6.0</string>
     <key>CFBundleName</key><string>Workday Rhythm</string>
     <key>CFBundlePackageType</key><string>APPL</string>
