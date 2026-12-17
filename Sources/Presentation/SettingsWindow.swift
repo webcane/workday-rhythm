@@ -65,7 +65,7 @@ final class SettingsWindow: NSWindow, NSWindowDelegate, NSToolbarDelegate {
                 selectPanel(identifier: programPanel)
                 toolbar.removeItem(at: index)
             } else {
-                toolbar.insertItem(withItemIdentifier: rangesPanel, at: 1)
+                toolbar.insertItem(withItemIdentifier: rangesPanel, at: 0)
                 selectPanel(identifier: rangesPanel)
             }
             return

@@ -38,7 +38,7 @@ final class SettingsWindowTests: XCTestCase {
         XCTAssertEqual(window.selection.panel, .ranges)
         XCTAssertTrue(application.sendAction(try XCTUnwrap(program.action), to: program.target, from: program))
         XCTAssertEqual(window.selection.panel, .schedule)
-        XCTAssertEqual(window.toolbar?.items.map(\.label), ["Расписание", "Диапазоны", "Сигналы"])
+        XCTAssertEqual(window.toolbar?.items.map(\.label), ["Диапазоны", "Расписание", "Сигналы"])
         try toggleRanges(in: window)
         XCTAssertEqual(window.selection.panel, .schedule)
         XCTAssertEqual(window.toolbar?.selectedItemIdentifier, program.itemIdentifier)
@@ -143,7 +143,7 @@ final class SettingsWindowTests: XCTestCase {
         window.updateSizeLimits(screenFrame: visibleFrame)
         let content = try XCTUnwrap(window.contentView)
         let toolbar = try XCTUnwrap(window.toolbar)
-        XCTAssertEqual(toolbar.items.map(\.label), ["Расписание", "Диапазоны", "Сигналы"])
+        XCTAssertEqual(toolbar.items.map(\.label), ["Диапазоны", "Расписание", "Сигналы"])
         for tab in toolbar.items {
             XCTAssertTrue(application.sendAction(try XCTUnwrap(tab.action), to: tab.target, from: tab))
             content.layoutSubtreeIfNeeded()
