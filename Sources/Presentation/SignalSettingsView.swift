@@ -7,12 +7,14 @@ struct SignalSettingsView: View {
     var body: some View {
         VStack(alignment: .leading, spacing: DesignTokens.Space.section) {
             VStack(alignment: .leading, spacing: DesignTokens.Space.small) {
-                Text("Сигналы").font(DesignTokens.Typography.windowTitle)
+                Text("Сигналы")
+                    .font(DesignTokens.Typography.windowTitle)
+                    .accessibilityAddTraits(.isHeader)
                 Toggle("Утренние уведомления", isOn: $enabled)
             }
             VStack(alignment: .leading, spacing: DesignTokens.Space.small) {
-                Label("Запуск приложения", systemImage: "power")
-                    .font(DesignTokens.Typography.sectionTitle)
+                Text("Запуск приложения")
+                    .font(DesignTokens.Typography.windowTitle)
                     .accessibilityAddTraits(.isHeader)
                 Toggle(
                     "автозапуск при старте",
