@@ -10,6 +10,7 @@ struct DailyProgramView: View {
     var secondBreakOptions: LongBreakOptionsSnapshot? = nil
     var rules = SessionCoordinator.defaultDailyProgramRules
     var morningNotifications: Binding<Bool>? = nil
+    var loginItem: LoginItemSettings? = nil
     var showsSignals = false
     var ranges: Binding<RangeSettingsDraft>? = nil
     var showsRanges = false
@@ -38,8 +39,8 @@ struct DailyProgramView: View {
                     .disabled(showsSignals || showsRanges)
                     .allowsHitTesting(!showsSignals && !showsRanges)
                     .accessibilityHidden(showsSignals || showsRanges)
-                if let morningNotifications {
-                    SignalSettingsView(enabled: morningNotifications)
+                if let morningNotifications, let loginItem {
+                    SignalSettingsView(enabled: morningNotifications, loginItem: loginItem)
                         .opacity(showsSignals ? 1 : 0)
                         .disabled(!showsSignals)
                         .allowsHitTesting(showsSignals)

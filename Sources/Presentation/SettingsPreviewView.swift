@@ -1,8 +1,10 @@
+import AppKit
 import SessionCoordinator
 import SwiftUI
 
 /// Редактируемая панель параметров рабочего дня.
 struct SettingsPreviewView: View {
+    @StateObject private var loginItem = LoginItemSettings()
     @State private var draft: DailyProgramDraft
     @State private var ranges: RangeSettingsDraft
     @State private var morningNotifications: Bool
@@ -38,7 +40,8 @@ struct SettingsPreviewView: View {
             breakOptions: options,
             secondBreakOptions: secondOptions,
             rules: ranges.rules,
-            morningNotifications: $morningNotifications, showsSignals: selection.panel == .signals,
+            morningNotifications: $morningNotifications, loginItem: loginItem,
+            showsSignals: selection.panel == .signals,
             ranges: $ranges, showsRanges: selection.panel == .ranges,
             scheduleError: scheduleError, validatesScheduleExternally: true,
             isSaveAvailable: !ranges.hasErrors,
@@ -69,7 +72,11 @@ struct SettingsPreviewView: View {
                     }
                 )
             }
+            .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in
+                loginItem.refresh()
+            }
             .onAppear {
+                loginItem.refresh()
                 reconcileBreaks(first: options, second: secondOptions)
             }
             .onChange(of: options) { snapshot in
