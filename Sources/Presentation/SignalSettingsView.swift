@@ -9,7 +9,7 @@ struct SignalSettingsView: View {
     var showsReminderThresholds = false
 
     var body: some View {
-        VStack(alignment: .leading, spacing: DesignTokens.Space.section) {
+        VStack(alignment: .leading, spacing: sectionSpacing) {
             VStack(alignment: .leading, spacing: DesignTokens.Space.small) {
                 Text("Сигналы")
                     .font(DesignTokens.Typography.windowTitle)
@@ -19,13 +19,14 @@ struct SignalSettingsView: View {
                     Toggle("Напоминать о таймере на паузе", isOn: reminderEnabled)
                         .toggleStyle(.checkbox)
                 }
-            }
-            if let reminderThresholds {
-                reminderThresholdsSection(reminderThresholds)
-                    .opacity(showsReminderThresholds ? 1 : 0)
-                    .disabled(!showsReminderThresholds)
-                    .allowsHitTesting(showsReminderThresholds)
-                    .accessibilityHidden(!showsReminderThresholds)
+                if let reminderThresholds {
+                    reminderThresholdsFields(reminderThresholds)
+                        .padding(.leading, DesignTokens.Space.regular)
+                        .opacity(showsReminderThresholds ? 1 : 0)
+                        .disabled(!showsReminderThresholds)
+                        .allowsHitTesting(showsReminderThresholds)
+                        .accessibilityHidden(!showsReminderThresholds)
+                }
             }
             VStack(alignment: .leading, spacing: DesignTokens.Space.small) {
                 Text("Запуск приложения")
@@ -49,20 +50,19 @@ struct SignalSettingsView: View {
         .frame(maxWidth: .infinity, alignment: .leading)
     }
 
-    private func reminderThresholdsSection(_ thresholds: Binding<PausedTimerReminderDraft>) -> some View {
-        VStack(alignment: .leading, spacing: DesignTokens.Space.small) {
-            Text("Напоминание на паузе")
-                .font(DesignTokens.Typography.windowTitle)
-                .accessibilityAddTraits(.isHeader)
-            HStack(alignment: .top, spacing: DesignTokens.Space.section) {
-                minuteField(
-                    title: "Без ввода, мин", text: thresholds.idleMinutes,
-                    error: thresholds.wrappedValue.idleValue == nil ? PausedTimerReminderDraft.errorMessage : nil)
-                minuteField(
-                    title: "После возвращения, мин", text: thresholds.afterReturnMinutes,
-                    error: thresholds.wrappedValue.afterReturnValue == nil
-                        ? PausedTimerReminderDraft.errorMessage : nil)
-            }
+    private var sectionSpacing: CGFloat {
+        reminderThresholds == nil ? DesignTokens.Space.section : 0
+    }
+
+    private func reminderThresholdsFields(_ thresholds: Binding<PausedTimerReminderDraft>) -> some View {
+        HStack(alignment: .top, spacing: DesignTokens.Space.section) {
+            minuteField(
+                title: "Без ввода, мин", text: thresholds.idleMinutes,
+                error: thresholds.wrappedValue.idleValue == nil ? PausedTimerReminderDraft.errorMessage : nil)
+            minuteField(
+                title: "После возвращения, мин", text: thresholds.afterReturnMinutes,
+                error: thresholds.wrappedValue.afterReturnValue == nil
+                    ? PausedTimerReminderDraft.errorMessage : nil)
         }
     }
 
