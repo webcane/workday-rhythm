@@ -58,7 +58,7 @@ final class SettingsWindow: NSWindow, NSWindowDelegate, NSToolbarDelegate {
     func selectPanel(_ item: NSToolbarItem, event: NSEvent?) {
         if item.itemIdentifier == signalsPanel, let event,
             event.type == .leftMouseDown || event.type == .leftMouseUp,
-            event.modifierFlags.intersection([.shift, .command, .control, .option]) == .command
+            event.modifierFlags.intersection([.shift, .command, .control, .option]) == .option
         {
             selectPanel(identifier: signalsPanel)
             selection.showsReminderThresholds.toggle()

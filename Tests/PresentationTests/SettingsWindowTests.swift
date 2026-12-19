@@ -50,13 +50,13 @@ final class SettingsWindowTests: XCTestCase {
     }
 
     @MainActor
-    func testCommandClickSignalsTogglesHiddenReminderThresholds() throws {
+    func testOptionClickSignalsTogglesHiddenReminderThresholds() throws {
         let application = NSApplication.shared
         let window = makeSettingsWindow()
         XCTAssertFalse(window.selection.showsReminderThresholds)
         let signals = try XCTUnwrap(window.toolbar?.items.first { $0.label == "Сигналы" })
 
-        window.selectPanel(signals, event: clickEvent(in: window, modifiers: .command))
+        window.selectPanel(signals, event: clickEvent(in: window, modifiers: .option))
         XCTAssertEqual(window.selection.panel, .signals)
         XCTAssertTrue(window.selection.showsReminderThresholds)
 
@@ -64,7 +64,7 @@ final class SettingsWindowTests: XCTestCase {
         XCTAssertEqual(window.selection.panel, .signals)
         XCTAssertTrue(window.selection.showsReminderThresholds)
 
-        window.selectPanel(signals, event: clickEvent(in: window, modifiers: .command))
+        window.selectPanel(signals, event: clickEvent(in: window, modifiers: .option))
         XCTAssertEqual(window.selection.panel, .signals)
         XCTAssertFalse(window.selection.showsReminderThresholds)
 
@@ -72,7 +72,7 @@ final class SettingsWindowTests: XCTestCase {
         XCTAssertEqual(window.selection.panel, .signals)
         XCTAssertFalse(window.selection.showsReminderThresholds)
 
-        window.selectPanel(signals, event: clickEvent(in: window, modifiers: .command))
+        window.selectPanel(signals, event: clickEvent(in: window, modifiers: .option))
         XCTAssertTrue(window.selection.showsReminderThresholds)
         let reopened = makeSettingsWindow()
         XCTAssertFalse(reopened.selection.showsReminderThresholds)
