@@ -10,10 +10,14 @@ struct DailyProgramView: View {
     var secondBreakOptions: LongBreakOptionsSnapshot? = nil
     var rules = SessionCoordinator.defaultDailyProgramRules
     var morningNotifications: Binding<Bool>? = nil
+    var reminderEnabled: Binding<Bool>? = nil
+    var reminderThresholds: Binding<PausedTimerReminderDraft>? = nil
+    var showsReminderThresholds = false
     var loginItem: LoginItemSettings? = nil
     var showsSignals = false
     var ranges: Binding<RangeSettingsDraft>? = nil
     var showsRanges = false
+    var restoreReminderThresholds: (() -> Void)? = nil
     var scheduleError: String? = nil
     var validatesScheduleExternally = false
     var notice: String?
@@ -40,14 +44,18 @@ struct DailyProgramView: View {
                     .allowsHitTesting(!showsSignals && !showsRanges)
                     .accessibilityHidden(showsSignals || showsRanges)
                 if let morningNotifications, let loginItem {
-                    SignalSettingsView(enabled: morningNotifications, loginItem: loginItem)
-                        .opacity(showsSignals ? 1 : 0)
-                        .disabled(!showsSignals)
-                        .allowsHitTesting(showsSignals)
-                        .accessibilityHidden(!showsSignals)
+                    SignalSettingsView(
+                        enabled: morningNotifications, loginItem: loginItem,
+                        reminderEnabled: reminderEnabled, reminderThresholds: reminderThresholds,
+                        showsReminderThresholds: showsReminderThresholds
+                    )
+                    .opacity(showsSignals ? 1 : 0)
+                    .disabled(!showsSignals)
+                    .allowsHitTesting(showsSignals)
+                    .accessibilityHidden(!showsSignals)
                 }
                 if let ranges {
-                    RangeSettingsView(draft: ranges)
+                    RangeSettingsView(draft: ranges, resetReminderThresholds: restoreReminderThresholds)
                         .opacity(showsRanges ? 1 : 0)
                         .disabled(!showsRanges)
                         .allowsHitTesting(showsRanges)

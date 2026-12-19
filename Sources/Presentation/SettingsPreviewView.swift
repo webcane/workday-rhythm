@@ -8,6 +8,8 @@ struct SettingsPreviewView: View {
     @State private var draft: DailyProgramDraft
     @State private var ranges: RangeSettingsDraft
     @State private var morningNotifications: Bool
+    @State private var pausedTimerReminderEnabled: Bool
+    @State private var reminderThresholds: PausedTimerReminderDraft
     @ObservedObject private var selection: SettingsPanelSelection
     @State private var confirmsClosing = false
     @State private var saveError: String?
@@ -24,8 +26,11 @@ struct SettingsPreviewView: View {
         self.coordinator = coordinator
         self.close = close
         self.selection = selection
+        let alerts = coordinator.alertSettings
         _ranges = State(initialValue: RangeSettingsDraft(rules: coordinator.dailyProgramRules))
-        _morningNotifications = State(initialValue: coordinator.morningNotificationsEnabled)
+        _morningNotifications = State(initialValue: alerts.morningNotificationsEnabled)
+        _pausedTimerReminderEnabled = State(initialValue: alerts.pausedTimerReminderEnabled)
+        _reminderThresholds = State(initialValue: PausedTimerReminderDraft(alertSettings: alerts))
         self.log = log
         _draft = State(initialValue: DailyProgramDraft(settings: coordinator.programSettings))
     }
@@ -40,11 +45,14 @@ struct SettingsPreviewView: View {
             breakOptions: options,
             secondBreakOptions: secondOptions,
             rules: ranges.rules,
-            morningNotifications: $morningNotifications, loginItem: loginItem,
+            morningNotifications: $morningNotifications,
+            reminderEnabled: $pausedTimerReminderEnabled, reminderThresholds: $reminderThresholds,
+            showsReminderThresholds: selection.showsReminderThresholds, loginItem: loginItem,
             showsSignals: selection.panel == .signals,
             ranges: $ranges, showsRanges: selection.panel == .ranges,
+            restoreReminderThresholds: { reminderThresholds.restoreDefaults() },
             scheduleError: scheduleError, validatesScheduleExternally: true,
-            isSaveAvailable: !ranges.hasErrors,
+            isSaveAvailable: !ranges.hasErrors && !reminderThresholds.hasErrors,
             saveError: saveError,
             restoreSchedule: { draft.restoreDefaults() },
             save: saveDraft,
@@ -53,10 +61,7 @@ struct SettingsPreviewView: View {
         return
             form
             .onExitCommand {
-                if draft.settings != coordinator.programSettings
-                    || ranges != RangeSettingsDraft(rules: coordinator.dailyProgramRules)
-                    || morningNotifications != coordinator.morningNotificationsEnabled
-                {
+                if hasUnsavedChanges {
                     confirmsClosing = true
                 } else {
                     discardDraft()
@@ -106,15 +111,39 @@ struct SettingsPreviewView: View {
             }
     }
 
+    private var hasUnsavedChanges: Bool {
+        hasDraftChanges(
+            program: draft.settings, ranges: ranges, morningNotifications: morningNotifications,
+            reminderEnabled: pausedTimerReminderEnabled, reminderThresholds: reminderThresholds)
+    }
+
+    func hasDraftChanges(
+        program: DailyProgramSettings, ranges: RangeSettingsDraft, morningNotifications: Bool,
+        reminderEnabled: Bool, reminderThresholds: PausedTimerReminderDraft
+    ) -> Bool {
+        let alerts = coordinator.alertSettings
+        return program != coordinator.programSettings
+            || ranges != RangeSettingsDraft(rules: coordinator.dailyProgramRules)
+            || morningNotifications != alerts.morningNotificationsEnabled
+            || reminderEnabled != alerts.pausedTimerReminderEnabled
+            || !reminderThresholds.matches(alerts)
+    }
+
     private func saveDraft() {
-        guard !ranges.hasErrors, scheduleError == nil else { return }
-        saveError = save(draft.settings, morningNotifications: morningNotifications, rules: ranges.rules)
+        guard !ranges.hasErrors, scheduleError == nil, !reminderThresholds.hasErrors else { return }
+        saveError = save(
+            draft.settings, morningNotifications: morningNotifications,
+            pausedTimerReminderEnabled: pausedTimerReminderEnabled, reminderThresholds: reminderThresholds,
+            rules: ranges.rules)
     }
 
     private func discardDraft() {
         ranges = RangeSettingsDraft(rules: coordinator.dailyProgramRules)
         draft = DailyProgramDraft(settings: coordinator.programSettings)
-        morningNotifications = coordinator.morningNotificationsEnabled
+        let alerts = coordinator.alertSettings
+        morningNotifications = alerts.morningNotificationsEnabled
+        pausedTimerReminderEnabled = alerts.pausedTimerReminderEnabled
+        reminderThresholds = PausedTimerReminderDraft(alertSettings: alerts)
         saveError = nil
         cancelEditing()
     }
@@ -138,12 +167,20 @@ struct SettingsPreviewView: View {
 
     func save(
         _ settings: DailyProgramSettings, morningNotifications: Bool? = nil,
+        pausedTimerReminderEnabled: Bool? = nil, reminderThresholds: PausedTimerReminderDraft? = nil,
         rules: DailyProgramRulesSnapshot? = nil
     ) -> String? {
+        var alerts = coordinator.alertSettings
+        alerts.morningNotificationsEnabled = morningNotifications ?? self.morningNotifications
+        alerts.pausedTimerReminderEnabled = pausedTimerReminderEnabled ?? self.pausedTimerReminderEnabled
+        guard
+            let updatedAlerts = (reminderThresholds ?? self.reminderThresholds).applying(to: alerts)
+        else {
+            return "Проверьте пороги напоминания."
+        }
         do {
             try coordinator.saveSettings(
-                settings, rules: rules ?? coordinator.dailyProgramRules,
-                morningNotifications: morningNotifications ?? coordinator.morningNotificationsEnabled)
+                settings, rules: rules ?? coordinator.dailyProgramRules, alerts: updatedAlerts)
             log("[Настройки] Сохранено: \(programDescription(settings))")
             close()
             return nil

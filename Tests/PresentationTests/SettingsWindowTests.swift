@@ -50,6 +50,66 @@ final class SettingsWindowTests: XCTestCase {
     }
 
     @MainActor
+    func testCommandClickSignalsTogglesHiddenReminderThresholds() throws {
+        let application = NSApplication.shared
+        let window = makeSettingsWindow()
+        XCTAssertFalse(window.selection.showsReminderThresholds)
+        let signals = try XCTUnwrap(window.toolbar?.items.first { $0.label == "Сигналы" })
+
+        window.selectPanel(signals, event: clickEvent(in: window, modifiers: .command))
+        XCTAssertEqual(window.selection.panel, .signals)
+        XCTAssertTrue(window.selection.showsReminderThresholds)
+
+        window.selectPanel(signals, event: clickEvent(in: window, modifiers: []))
+        XCTAssertEqual(window.selection.panel, .signals)
+        XCTAssertTrue(window.selection.showsReminderThresholds)
+
+        window.selectPanel(signals, event: clickEvent(in: window, modifiers: .command))
+        XCTAssertEqual(window.selection.panel, .signals)
+        XCTAssertFalse(window.selection.showsReminderThresholds)
+
+        XCTAssertTrue(application.sendAction(try XCTUnwrap(signals.action), to: signals.target, from: signals))
+        XCTAssertEqual(window.selection.panel, .signals)
+        XCTAssertFalse(window.selection.showsReminderThresholds)
+
+        window.selectPanel(signals, event: clickEvent(in: window, modifiers: .command))
+        XCTAssertTrue(window.selection.showsReminderThresholds)
+        let reopened = makeSettingsWindow()
+        XCTAssertFalse(reopened.selection.showsReminderThresholds)
+        XCTAssertEqual(reopened.selection.panel, .schedule)
+    }
+
+    @MainActor
+    func testHiddenReminderThresholdsReserveLayoutSpace() {
+        func height(showsReminderThresholds: Bool, thresholds: PausedTimerReminderDraft) -> CGFloat {
+            let view = SignalSettingsView(
+                enabled: .constant(false), loginItem: LoginItemSettings(),
+                reminderEnabled: .constant(true), reminderThresholds: .constant(thresholds),
+                showsReminderThresholds: showsReminderThresholds)
+            return NSHostingView(
+                rootView: view.frame(width: SettingsWindow.preferredContentWidth)
+            ).fittingSize.height
+        }
+
+        let valid = PausedTimerReminderDraft(idleMinutes: "3", afterReturnMinutes: "5")
+        let invalid = PausedTimerReminderDraft(idleMinutes: "", afterReturnMinutes: "11")
+        let hiddenHeight = height(showsReminderThresholds: false, thresholds: valid)
+        XCTAssertEqual(
+            height(showsReminderThresholds: true, thresholds: valid), hiddenHeight, accuracy: 0.5)
+        XCTAssertEqual(
+            height(showsReminderThresholds: true, thresholds: invalid), hiddenHeight, accuracy: 0.5)
+        XCTAssertEqual(
+            height(showsReminderThresholds: false, thresholds: invalid), hiddenHeight, accuracy: 0.5)
+    }
+
+    @MainActor
+    private func clickEvent(in window: SettingsWindow, modifiers: NSEvent.ModifierFlags) -> NSEvent? {
+        NSEvent.mouseEvent(
+            with: .leftMouseUp, location: .zero, modifierFlags: modifiers, timestamp: 0,
+            windowNumber: window.windowNumber, context: nil, eventNumber: 0, clickCount: 1, pressure: 0)
+    }
+
+    @MainActor
     func testSettingsWindowHostsInteractiveFormAndUsesContentHeight() {
         _ = NSApplication.shared
         let window = makeSettingsWindow()

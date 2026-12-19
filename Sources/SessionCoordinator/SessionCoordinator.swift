@@ -17,9 +17,19 @@ public final class SessionCoordinator {
     private let calendarProvider: () -> Calendar
     private let morningNotifications: (any MorningNotifying)?
     private let waitForMorning: @MainActor (TimeInterval) async throws -> Void
+    private let pausedReminderNotifications: (any PausedTimerNotifying)?
+    private let inputIdleSource: any SystemInputIdleProviding
+    private let waitForReminderPoll: @MainActor (TimeInterval) async throws -> Void
+    private static let reminderPollInterval: TimeInterval = 1
     private var morningTimer: Task<Void, Never>?
+    private var reminderPollTask: Task<Void, Never>?
     private var checkingMorning = false
     private var stopped = false
+    private var activePauseID: String?
+    private var activePauseCount: Int?
+    private var reminderTracker: PausedTimerReminderTracker?
+    private var reminderNotifiedPauseID: String?
+    private var reminderDeliveredPauseID: String?
     private let playIntervalSound: () -> Void
     private let signalHandler: (SessionSignal) -> Void
     private let log: (String) -> Void
@@ -110,6 +120,11 @@ public final class SessionCoordinator {
         waitForMorning: @escaping @MainActor (TimeInterval) async throws -> Void = { delay in
             try await Task.sleep(for: .seconds(delay))
         },
+        pausedReminderNotifications: (any PausedTimerNotifying)? = nil,
+        inputIdleSource: any SystemInputIdleProviding = MacSystemInputIdleSource(),
+        waitForReminderPoll: @escaping @MainActor (TimeInterval) async throws -> Void = { delay in
+            try await Task.sleep(for: .seconds(delay))
+        },
         playIntervalSound: @escaping () -> Void = {},
         signalHandler: @escaping (SessionSignal) -> Void = { _ in },
         log: @escaping (String) -> Void = { print($0) }
@@ -121,6 +136,9 @@ public final class SessionCoordinator {
         self.calendarProvider = calendarProvider
         self.morningNotifications = morningNotifications
         self.waitForMorning = waitForMorning
+        self.pausedReminderNotifications = pausedReminderNotifications
+        self.inputIdleSource = inputIdleSource
+        self.waitForReminderPoll = waitForReminderPoll
         self.playIntervalSound = playIntervalSound
         self.signalHandler = signalHandler
         self.log = log
@@ -129,6 +147,9 @@ public final class SessionCoordinator {
         }
         morningNotifications?.onStart = { [weak self] date in
             self?.startFromNotification(date)
+        }
+        pausedReminderNotifications?.onResumePausedTimer = { [weak self] pauseID in
+            self?.resumeFromPausedReminder(pauseID)
         }
         scheduleMorningCheck()
     }
@@ -228,20 +249,45 @@ public final class SessionCoordinator {
     public func saveSettings(
         _ values: DailyProgramSettings, rules: DailyProgramRulesSnapshot, morningNotifications: Bool
     ) throws {
+        var alerts = alertSettings
+        alerts.morningNotificationsEnabled = morningNotifications
+        try saveSettings(values, rules: rules, alerts: alerts)
+    }
+
+    public func saveSettings(
+        _ values: DailyProgramSettings, rules: DailyProgramRulesSnapshot, alerts: AlertSettingsSnapshot
+    ) throws {
+        guard alerts.hasValidReminderThresholds else {
+            throw AlertSettingsValidationError.invalidPausedTimerReminderThresholds
+        }
         let current = settings.loadConfiguredProgram()
+        let previousAlerts = settings.loadAlertSettings()
         let proposed = rules.programRules
         let program = try values.makeProgram(preserving: current.program, rules: proposed, originalRules: current.rules)
-        let changedPreference = morningNotificationsEnabled != morningNotifications
+        let nextAlerts = alerts.settings
+        let changedMorning = previousAlerts.morningNotificationsEnabled != nextAlerts.morningNotificationsEnabled
+        let changedReminderEnabled =
+            previousAlerts.pausedTimerReminderEnabled != nextAlerts.pausedTimerReminderEnabled
+        let changedThresholds =
+            previousAlerts.pausedTimerReminderIdleMinutes != nextAlerts.pausedTimerReminderIdleMinutes
+            || previousAlerts.pausedTimerReminderAfterReturnMinutes
+                != nextAlerts.pausedTimerReminderAfterReturnMinutes
         try settings.saveConfiguredProgram(
-            program, rules: proposed,
-            alerts: .init(morningNotificationsEnabled: morningNotifications),
+            program, rules: proposed, alerts: nextAlerts,
             unassignedBreakMinutes: values.longBreakAfter == nil ? values.longBreakMinutes : nil)
         if program != current.program {
             applySavedProgram(program)
         } else {
             scheduleMorningCheck()
         }
-        if changedPreference { requestMorningPermissionAfterSave(ifEnabled: morningNotifications) }
+        if changedReminderEnabled || changedThresholds {
+            applyReminderPreferenceChange(previous: previousAlerts, next: nextAlerts)
+        }
+        if (changedMorning && nextAlerts.morningNotificationsEnabled)
+            || (changedReminderEnabled && nextAlerts.pausedTimerReminderEnabled)
+        {
+            requestNotificationPermissionAfterSave()
+        }
     }
 
     public func handleSystemEvent(_ event: MacSystemEvent) {
@@ -255,12 +301,32 @@ public final class SessionCoordinator {
         }
         finishUpdate()
         scheduleMorningCheck()
+        switch event {
+        case .wake:
+            resetPausedReminderAfterWake()
+        case .activity:
+            pollPausedReminder()
+        default:
+            break
+        }
     }
 
     public func stopSession() {
         stopped = true
         morningTimer?.cancel()
         morningNotifications?.onStart = nil
+        pausedReminderNotifications?.onResumePausedTimer = nil
+        reminderPollTask?.cancel()
+        reminderPollTask = nil
+        if let activePauseID {
+            pausedReminderNotifications?.removeDeliveredPausedReminder(pauseID: activePauseID)
+            pausedReminderNotifications?.removePendingPausedReminder(pauseID: activePauseID)
+        }
+        activePauseID = nil
+        activePauseCount = nil
+        reminderTracker = nil
+        reminderNotifiedPauseID = nil
+        reminderDeliveredPauseID = nil
         integration.cancelScheduledBoundary()
         integration.stopObserving()
         engine.stop()
@@ -271,18 +337,23 @@ public final class SessionCoordinator {
         settings.loadAlertSettings().morningNotificationsEnabled
     }
 
-    public func saveMorningNotificationPreference(_ enabled: Bool) throws {
-        try settings.saveAlertSettings(.init(morningNotificationsEnabled: enabled))
-        scheduleMorningCheck()
-        requestMorningPermissionAfterSave(ifEnabled: enabled)
+    public var alertSettings: AlertSettingsSnapshot {
+        AlertSettingsSnapshot(settings.loadAlertSettings())
     }
 
-    private func requestMorningPermissionAfterSave(ifEnabled enabled: Bool) {
-        guard enabled else { return }
+    public func saveMorningNotificationPreference(_ enabled: Bool) throws {
+        var alerts = settings.loadAlertSettings()
+        alerts.morningNotificationsEnabled = enabled
+        try settings.saveAlertSettings(alerts)
+        scheduleMorningCheck()
+        if enabled { requestNotificationPermissionAfterSave() }
+    }
+
+    private func requestNotificationPermissionAfterSave() {
         Task { [weak self] in
             guard let self else { return }
             do {
-                try await requestMorningPermissionIfNeeded()
+                try await requestNotificationPermissionIfNeeded()
             } catch {
                 log("[Таймер] Не удалось запросить разрешение на уведомления: \(error)")
             }
@@ -291,16 +362,23 @@ public final class SessionCoordinator {
     }
 
     public func setMorningNotificationsEnabled(_ enabled: Bool) async throws {
-        try settings.saveAlertSettings(.init(morningNotificationsEnabled: enabled))
-        if enabled { try await requestMorningPermissionIfNeeded() }
+        var alerts = settings.loadAlertSettings()
+        alerts.morningNotificationsEnabled = enabled
+        try settings.saveAlertSettings(alerts)
+        if enabled { try await requestNotificationPermissionIfNeeded() }
         scheduleMorningCheck()
     }
 
-    private func requestMorningPermissionIfNeeded() async throws {
-        if let morningNotifications, await morningNotifications.authorization() == .undetermined,
-            morningNotificationsEnabled, !stopped
-        {
+    private func requestNotificationPermissionIfNeeded() async throws {
+        guard !stopped else { return }
+        let alerts = alertSettings
+        guard alerts.morningNotificationsEnabled || alerts.pausedTimerReminderEnabled else { return }
+        if let morningNotifications {
+            guard await morningNotifications.authorization() == .undetermined else { return }
             try await morningNotifications.requestAuthorization()
+        } else if let pausedReminderNotifications {
+            guard await pausedReminderNotifications.authorization() == .undetermined else { return }
+            try await pausedReminderNotifications.requestAuthorization()
         }
     }
 
@@ -392,6 +470,7 @@ public final class SessionCoordinator {
 
     private func finishUpdate() {
         if status.stage != .awaitingConfirmation { completedRest = false }
+        synchronizePausedReminder()
         rescheduleBoundary()
         onStatusChange?(status)
     }
@@ -426,6 +505,179 @@ public final class SessionCoordinator {
         case .dayFinished:
             signalHandler(.dayFinished)
         }
+    }
+
+    private var alertsAllowNotifications: Bool {
+        let alerts = alertSettings
+        return alerts.morningNotificationsEnabled || alerts.pausedTimerReminderEnabled
+    }
+
+    private var reminderConfiguration: PausedTimerReminderTracker.Configuration {
+        let alerts = alertSettings
+        return .init(
+            idleThreshold: TimeInterval(alerts.pausedTimerReminderIdleMinutes * 60),
+            afterReturnThreshold: TimeInterval(alerts.pausedTimerReminderAfterReturnMinutes * 60))
+    }
+
+    private var canRunPausedReminder: Bool {
+        guard !stopped, activePauseID != nil, reminderNotifiedPauseID != activePauseID,
+            pausedReminderNotifications != nil, alertSettings.pausedTimerReminderEnabled
+        else { return false }
+        return true
+    }
+
+    private func synchronizePausedReminder() {
+        let current = status
+        if current.stage == .paused {
+            if activePauseID == nil || activePauseCount != current.pauseCount {
+                if activePauseID != nil { endActivePause() }
+                activePauseID = UUID().uuidString
+                activePauseCount = current.pauseCount
+            }
+            ensurePausedReminderTracking()
+        } else if activePauseID != nil {
+            endActivePause()
+        }
+    }
+
+    private func ensurePausedReminderTracking() {
+        guard canRunPausedReminder, let pauseID = activePauseID else {
+            reminderPollTask?.cancel()
+            reminderPollTask = nil
+            reminderTracker = nil
+            return
+        }
+        if reminderTracker == nil {
+            let snapshot = timeSource.snapshot()
+            reminderTracker = PausedTimerReminderTracker(
+                pauseID: pauseID, now: snapshot.elapsedSeconds,
+                idleSeconds: inputIdleSource.secondsSinceLastInput(), configuration: reminderConfiguration,
+                notifiedBy: reminderNotifiedPauseID)
+        }
+        if reminderPollTask == nil { scheduleReminderPoll() }
+    }
+
+    private func endActivePause() {
+        reminderPollTask?.cancel()
+        reminderPollTask = nil
+        if let activePauseID {
+            pausedReminderNotifications?.removeDeliveredPausedReminder(pauseID: activePauseID)
+            pausedReminderNotifications?.removePendingPausedReminder(pauseID: activePauseID)
+        }
+        activePauseID = nil
+        activePauseCount = nil
+        reminderTracker = nil
+        reminderNotifiedPauseID = nil
+        reminderDeliveredPauseID = nil
+    }
+
+    private func scheduleReminderPoll() {
+        reminderPollTask?.cancel()
+        guard canRunPausedReminder else {
+            reminderPollTask = nil
+            return
+        }
+        let wait = waitForReminderPoll
+        reminderPollTask = Task { [weak self] in
+            do {
+                try await wait(Self.reminderPollInterval)
+            } catch {
+                return
+            }
+            guard !Task.isCancelled, let self else { return }
+            self.reminderPollTask = nil
+            self.pollPausedReminder()
+        }
+    }
+
+    private func pollPausedReminder() {
+        guard canRunPausedReminder, let pauseID = activePauseID,
+            let notifications = pausedReminderNotifications, var tracker = reminderTracker
+        else { return }
+        let snapshot = timeSource.snapshot()
+        let shouldNotify = tracker.update(
+            now: snapshot.elapsedSeconds, idleSeconds: inputIdleSource.secondsSinceLastInput(),
+            configuration: reminderConfiguration)
+        reminderTracker = tracker
+        if shouldNotify {
+            reminderNotifiedPauseID = pauseID
+            sendPausedReminder(pauseID: pauseID, notifications: notifications)
+        }
+        if canRunPausedReminder { scheduleReminderPoll() } else { reminderPollTask = nil }
+    }
+
+    private func sendPausedReminder(pauseID: String, notifications: any PausedTimerNotifying) {
+        Task { [weak self] in
+            guard await notifications.authorization() == .allowed else {
+                self?.log("[Таймер] Напоминание о паузе пропущено: уведомления запрещены")
+                return
+            }
+            guard let self, self.isActivePausedReminder(pauseID) else { return }
+            do {
+                try await notifications.sendPausedReminder(pauseID: pauseID)
+                guard self.isActivePausedReminder(pauseID) else {
+                    notifications.removeDeliveredPausedReminder(pauseID: pauseID)
+                    return
+                }
+                self.reminderDeliveredPauseID = pauseID
+                self.log("[Таймер] Отправлено напоминание о паузе")
+            } catch {
+                self.log("[Таймер] Не удалось отправить напоминание о паузе: \(error)")
+            }
+        }
+    }
+
+    private func isActivePausedReminder(_ pauseID: String) -> Bool {
+        !stopped && activePauseID == pauseID && alertSettings.pausedTimerReminderEnabled
+    }
+
+    private func resetPausedReminderAfterWake() {
+        guard canRunPausedReminder, var tracker = reminderTracker else { return }
+        let snapshot = timeSource.snapshot()
+        tracker.handleWake(
+            now: snapshot.elapsedSeconds, idleSeconds: inputIdleSource.secondsSinceLastInput(),
+            configuration: reminderConfiguration)
+        reminderTracker = tracker
+        scheduleReminderPoll()
+    }
+
+    private func applyReminderPreferenceChange(previous: AlertSettings, next: AlertSettings) {
+        guard let pauseID = activePauseID else { return }
+        if !next.pausedTimerReminderEnabled {
+            reminderPollTask?.cancel()
+            reminderPollTask = nil
+            reminderTracker = nil
+            if reminderDeliveredPauseID != pauseID {
+                pausedReminderNotifications?.removePendingPausedReminder(pauseID: pauseID)
+            }
+            return
+        }
+        guard pausedReminderNotifications != nil, reminderNotifiedPauseID != pauseID else {
+            reminderPollTask?.cancel()
+            reminderPollTask = nil
+            reminderTracker = nil
+            return
+        }
+        let snapshot = timeSource.snapshot()
+        let idle = inputIdleSource.secondsSinceLastInput()
+        if previous.pausedTimerReminderEnabled, var tracker = reminderTracker {
+            tracker.resetCountdown(
+                now: snapshot.elapsedSeconds, idleSeconds: idle, configuration: reminderConfiguration,
+                previouslyNotifiedPauseID: reminderNotifiedPauseID)
+            reminderTracker = tracker
+        } else {
+            reminderTracker = PausedTimerReminderTracker(
+                pauseID: pauseID, now: snapshot.elapsedSeconds, idleSeconds: idle,
+                configuration: reminderConfiguration, notifiedBy: reminderNotifiedPauseID)
+        }
+        scheduleReminderPoll()
+    }
+
+    private func resumeFromPausedReminder(_ pauseID: String) {
+        guard !stopped, alertSettings.pausedTimerReminderEnabled, status.stage == .paused,
+            activePauseID == pauseID
+        else { return }
+        resume()
     }
 
     private func stage(for phase: TimerSessionPhase) -> SessionStage {

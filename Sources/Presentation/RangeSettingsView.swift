@@ -81,6 +81,7 @@ struct RangeSettingsDraft: Equatable {
 
 struct RangeSettingsView: View {
     @Binding var draft: RangeSettingsDraft
+    var resetReminderThresholds: (() -> Void)? = nil
 
     var body: some View {
         VStack(alignment: .leading, spacing: DesignTokens.Space.small) {
@@ -89,6 +90,7 @@ struct RangeSettingsView: View {
                 Spacer(minLength: 0)
                 DesignButton(title: "Восстановить диапазоны по умолчанию") {
                     draft = RangeSettingsDraft(rules: SessionCoordinator.defaultDailyProgramRules)
+                    resetReminderThresholds?()
                 }
             }
             Grid(alignment: .leading, horizontalSpacing: DesignTokens.Space.small) {

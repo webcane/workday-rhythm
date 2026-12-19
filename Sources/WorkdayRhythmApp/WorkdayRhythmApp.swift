@@ -11,10 +11,13 @@ struct WorkdayRhythmApp {
         let application = NSApplication.shared
         application.setActivationPolicy(.accessory)
         let integration = MacIntegration()
+        let notifications: MorningNotifications? =
+            Bundle.main.bundleIdentifier == nil ? nil : MorningNotifications()
         let coordinator = SessionCoordinator(
             settings: SettingsStore(),
             integration: integration,
-            morningNotifications: Bundle.main.bundleIdentifier == nil ? nil : MorningNotifications(),
+            morningNotifications: notifications,
+            pausedReminderNotifications: notifications,
             playIntervalSound: integration.playIntervalSound
         )
         let shell = AppShell(coordinator: coordinator, makeRestWindow: MacIntegration.makeRestWindow)

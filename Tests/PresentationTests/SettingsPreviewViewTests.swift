@@ -207,6 +207,88 @@ final class SettingsPreviewViewTests: XCTestCase {
         XCTAssertEqual(coordinator.programSettings.otherOverrides, [.init(afterFocusNumber: 4, durationMinutes: 40)])
     }
 
+    func testReminderDefaultsAndSharedSavePersistCheckboxAndThresholds() throws {
+        let context = makeContext()
+        defer { context.defaults.removePersistentDomain(forName: context.suiteName) }
+        let coordinator = context.coordinator
+        XCTAssertTrue(coordinator.alertSettings.pausedTimerReminderEnabled)
+        XCTAssertEqual(coordinator.alertSettings.pausedTimerReminderIdleMinutes, 1)
+        XCTAssertEqual(coordinator.alertSettings.pausedTimerReminderAfterReturnMinutes, 1)
+        let view = SettingsPreviewView(coordinator: coordinator, close: {})
+        let thresholds = PausedTimerReminderDraft(idleMinutes: "3", afterReturnMinutes: "5")
+
+        XCTAssertNil(
+            view.save(
+                coordinator.programSettings, morningNotifications: false,
+                pausedTimerReminderEnabled: false, reminderThresholds: thresholds))
+        XCTAssertFalse(coordinator.alertSettings.pausedTimerReminderEnabled)
+        XCTAssertEqual(coordinator.alertSettings.pausedTimerReminderIdleMinutes, 3)
+        XCTAssertEqual(coordinator.alertSettings.pausedTimerReminderAfterReturnMinutes, 5)
+        XCTAssertFalse(coordinator.alertSettings.morningNotificationsEnabled)
+    }
+
+    func testInvalidReminderThresholdsRejectSaveAndRestoreDefaultsResetsDraft() throws {
+        let context = makeContext()
+        defer { context.defaults.removePersistentDomain(forName: context.suiteName) }
+        let coordinator = context.coordinator
+        let original = coordinator.alertSettings
+        let view = SettingsPreviewView(coordinator: coordinator, close: {})
+        for invalid in [
+            PausedTimerReminderDraft(idleMinutes: "", afterReturnMinutes: "1"),
+            PausedTimerReminderDraft(idleMinutes: "0", afterReturnMinutes: "1"),
+            PausedTimerReminderDraft(idleMinutes: "11", afterReturnMinutes: "1"),
+            PausedTimerReminderDraft(idleMinutes: "1", afterReturnMinutes: "абв"),
+            PausedTimerReminderDraft(idleMinutes: "1", afterReturnMinutes: "1.5"),
+        ] {
+            XCTAssertTrue(invalid.hasErrors)
+            XCTAssertNil(invalid.applying(to: original))
+            XCTAssertEqual(
+                view.save(
+                    coordinator.programSettings, morningNotifications: false,
+                    pausedTimerReminderEnabled: true, reminderThresholds: invalid),
+                "Проверьте пороги напоминания.")
+            XCTAssertEqual(coordinator.alertSettings, original)
+        }
+
+        var draft = PausedTimerReminderDraft(idleMinutes: "3", afterReturnMinutes: "5")
+        draft.restoreDefaults()
+        XCTAssertEqual(draft.idleMinutes, "1")
+        XCTAssertEqual(draft.afterReturnMinutes, "1")
+        XCTAssertFalse(draft.hasErrors)
+        XCTAssertEqual(PausedTimerReminderDraft(idleMinutes: "10", afterReturnMinutes: "1").idleValue, 10)
+    }
+
+    func testReminderDraftChangesAreDetectedForEscConfirmationAndCancelDiscards() throws {
+        let context = makeContext()
+        defer { context.defaults.removePersistentDomain(forName: context.suiteName) }
+        let coordinator = context.coordinator
+        let view = SettingsPreviewView(coordinator: coordinator, close: {})
+        let program = coordinator.programSettings
+        let ranges = RangeSettingsDraft(rules: coordinator.dailyProgramRules)
+        let thresholds = PausedTimerReminderDraft(alertSettings: coordinator.alertSettings)
+        XCTAssertFalse(
+            view.hasDraftChanges(
+                program: program, ranges: ranges, morningNotifications: false,
+                reminderEnabled: true, reminderThresholds: thresholds))
+        XCTAssertTrue(
+            view.hasDraftChanges(
+                program: program, ranges: ranges, morningNotifications: false,
+                reminderEnabled: false, reminderThresholds: thresholds))
+        XCTAssertTrue(
+            view.hasDraftChanges(
+                program: program, ranges: ranges, morningNotifications: false,
+                reminderEnabled: true,
+                reminderThresholds: PausedTimerReminderDraft(idleMinutes: "2", afterReturnMinutes: "1")))
+
+        var alerts = coordinator.alertSettings
+        alerts.pausedTimerReminderEnabled = false
+        alerts.pausedTimerReminderIdleMinutes = 3
+        alerts.pausedTimerReminderAfterReturnMinutes = 5
+        try coordinator.saveSettings(program, rules: coordinator.dailyProgramRules, alerts: alerts)
+        view.cancelEditing()
+        XCTAssertEqual(coordinator.alertSettings, alerts)
+    }
+
     func testTimeComboDraftAcceptsCustomMinutesAndRetainsLastValidScaleOnInvalidInput() {
         var ranges = RangeSettingsDraft(rules: SessionCoordinator.defaultDailyProgramRules)
         ranges.rows[0].minimum = "06:05"

@@ -61,6 +61,426 @@ final class SessionCoordinatorTests: XCTestCase {
         XCTAssertEqual(coordinator.status.stage, .ready)
     }
 
+    private func deliverPausedReminder(
+        environment: Environment, notifications: FakePausedTimerNotifications,
+        idle: FakeInputIdle, wait: FakeReminderPollWait
+    ) async {
+        let initialDelays = wait.delays.count
+        environment.time.advance(seconds: 61)
+        idle.seconds = 61
+        wait.fireNext()
+        await waitFor { wait.delays.count == initialDelays + 1 }
+
+        environment.time.advance(seconds: 1)
+        idle.seconds = 0
+        wait.fireNext()
+        await waitFor { wait.delays.count == initialDelays + 2 }
+
+        environment.time.advance(seconds: 60)
+        idle.seconds = 1
+        let initialSent = notifications.sentPauseIDs.count
+        wait.fireNext()
+        await waitFor { notifications.sentPauseIDs.count == initialSent + 1 }
+    }
+
+    func testPausedReminderRequiresIdleThenReturnAndFiresOnce() async throws {
+        let environment = makeEnvironment()
+        let notifications = FakePausedTimerNotifications()
+        let idle = FakeInputIdle()
+        let wait = FakeReminderPollWait()
+        let coordinator = environment.coordinator(
+            pausedReminderNotifications: notifications, inputIdleSource: idle,
+            waitForReminderPoll: wait.sleep)
+        coordinator.startDay()
+        coordinator.pause()
+        await waitFor { wait.delays.count == 1 }
+
+        environment.time.advance(seconds: 30)
+        idle.seconds = 5
+        wait.fireNext()
+        await waitFor { wait.delays.count == 2 }
+        environment.time.advance(seconds: 30)
+        idle.seconds = 5
+        wait.fireNext()
+        await waitFor { wait.delays.count == 3 }
+        XCTAssertTrue(notifications.sentPauseIDs.isEmpty)
+
+        environment.time.advance(seconds: 61)
+        idle.seconds = 61
+        wait.fireNext()
+        await waitFor { wait.delays.count == 4 }
+        XCTAssertTrue(notifications.sentPauseIDs.isEmpty)
+
+        environment.time.advance(seconds: 1)
+        idle.seconds = 0
+        wait.fireNext()
+        await waitFor { wait.delays.count == 5 }
+
+        environment.time.advance(seconds: 59)
+        idle.seconds = 1
+        wait.fireNext()
+        await waitFor { wait.delays.count == 6 }
+        XCTAssertTrue(notifications.sentPauseIDs.isEmpty)
+
+        environment.time.advance(seconds: 1)
+        idle.seconds = 1
+        wait.fireNext()
+        await waitFor { notifications.sentPauseIDs.count == 1 }
+        XCTAssertEqual(notifications.sentPauseIDs.count, 1)
+        XCTAssertEqual(notifications.permissionReads, 1)
+
+        environment.time.advance(seconds: 5)
+        idle.seconds = 1
+        environment.integration.emit(.activity)
+        for _ in 0..<10 { await Task.yield() }
+        XCTAssertEqual(notifications.sentPauseIDs.count, 1)
+    }
+
+    func testPausedReminderRestartsAfterSecondIdle() async throws {
+        let environment = makeEnvironment()
+        let notifications = FakePausedTimerNotifications()
+        let idle = FakeInputIdle()
+        let wait = FakeReminderPollWait()
+        let coordinator = environment.coordinator(
+            pausedReminderNotifications: notifications, inputIdleSource: idle,
+            waitForReminderPoll: wait.sleep)
+        coordinator.startDay()
+        coordinator.pause()
+        await waitFor { wait.delays.count == 1 }
+
+        environment.time.advance(seconds: 61)
+        idle.seconds = 61
+        wait.fireNext()
+        await waitFor { wait.delays.count == 2 }
+        environment.time.advance(seconds: 1)
+        idle.seconds = 0
+        wait.fireNext()
+        await waitFor { wait.delays.count == 3 }
+        environment.time.advance(seconds: 30)
+        idle.seconds = 1
+        wait.fireNext()
+        await waitFor { wait.delays.count == 4 }
+        XCTAssertTrue(notifications.sentPauseIDs.isEmpty)
+
+        environment.time.advance(seconds: 30)
+        idle.seconds = 61
+        wait.fireNext()
+        await waitFor { wait.delays.count == 5 }
+        XCTAssertTrue(notifications.sentPauseIDs.isEmpty)
+
+        environment.time.advance(seconds: 1)
+        idle.seconds = 0
+        wait.fireNext()
+        await waitFor { wait.delays.count == 6 }
+        environment.time.advance(seconds: 60)
+        idle.seconds = 1
+        wait.fireNext()
+        await waitFor { notifications.sentPauseIDs.count == 1 }
+        XCTAssertEqual(notifications.sentPauseIDs.count, 1)
+    }
+
+    func testPausedReminderWakeDoesNotCountSleep() async throws {
+        let environment = makeEnvironment()
+        let notifications = FakePausedTimerNotifications()
+        let idle = FakeInputIdle()
+        let wait = FakeReminderPollWait()
+        let coordinator = environment.coordinator(
+            pausedReminderNotifications: notifications, inputIdleSource: idle,
+            waitForReminderPoll: wait.sleep)
+        coordinator.startDay()
+        coordinator.pause()
+        await waitFor { wait.delays.count == 1 }
+
+        environment.time.advance(seconds: 61)
+        idle.seconds = 61
+        environment.integration.emit(.activity)
+        environment.time.advance(seconds: 1)
+        idle.seconds = 0
+        environment.integration.emit(.activity)
+        environment.time.advance(seconds: 30)
+        idle.seconds = 1
+        environment.integration.emit(.activity)
+        XCTAssertTrue(notifications.sentPauseIDs.isEmpty)
+
+        environment.time.advance(seconds: 600)
+        idle.seconds = 631
+        environment.integration.emit(.wake)
+        for _ in 0..<10 { await Task.yield() }
+        XCTAssertTrue(notifications.sentPauseIDs.isEmpty)
+
+        environment.time.advance(seconds: 1)
+        idle.seconds = 0
+        environment.integration.emit(.activity)
+        environment.time.advance(seconds: 59)
+        idle.seconds = 1
+        environment.integration.emit(.activity)
+        XCTAssertTrue(notifications.sentPauseIDs.isEmpty)
+        environment.time.advance(seconds: 1)
+        idle.seconds = 1
+        environment.integration.emit(.activity)
+        await waitFor { notifications.sentPauseIDs.count == 1 }
+    }
+
+    func testPausedReminderActionOnlyResumesCurrentPause() async throws {
+        let environment = makeEnvironment()
+        let notifications = FakePausedTimerNotifications()
+        let idle = FakeInputIdle()
+        let wait = FakeReminderPollWait()
+        let coordinator = environment.coordinator(
+            pausedReminderNotifications: notifications, inputIdleSource: idle,
+            waitForReminderPoll: wait.sleep)
+        coordinator.startDay()
+        environment.time.advance(minutes: 10)
+        coordinator.pause()
+        await waitFor { wait.delays.count == 1 }
+        await deliverPausedReminder(
+            environment: environment, notifications: notifications, idle: idle, wait: wait)
+        let firstPauseID = try XCTUnwrap(notifications.sentPauseIDs.first)
+        let pausedStatus = coordinator.status
+        XCTAssertEqual(pausedStatus.stage, .paused)
+
+        notifications.onResumePausedTimer?(firstPauseID)
+        XCTAssertEqual(coordinator.status.stage, .focus)
+        XCTAssertEqual(coordinator.status.remainingSeconds, pausedStatus.remainingSeconds)
+        XCTAssertTrue(notifications.removedDeliveredPauseIDs.contains(firstPauseID))
+
+        let delaysBeforeSecondPause = wait.delays.count
+        environment.time.advance(minutes: 5)
+        coordinator.pause()
+        await waitFor { wait.delays.count == delaysBeforeSecondPause + 1 }
+        await deliverPausedReminder(
+            environment: environment, notifications: notifications, idle: idle, wait: wait)
+        XCTAssertEqual(notifications.sentPauseIDs.count, 2)
+        let secondPauseID = notifications.sentPauseIDs[1]
+        XCTAssertNotEqual(firstPauseID, secondPauseID)
+        let secondPausedStatus = coordinator.status
+
+        notifications.onResumePausedTimer?(firstPauseID)
+        XCTAssertEqual(coordinator.status, secondPausedStatus)
+        notifications.onResumePausedTimer?(secondPauseID)
+        XCTAssertEqual(coordinator.status.stage, .focus)
+    }
+
+    func testPausedReminderIsCancelledBySessionStopAndPauseEnd() async throws {
+        let environment = makeEnvironment()
+        let notifications = FakePausedTimerNotifications()
+        let idle = FakeInputIdle()
+        let wait = FakeReminderPollWait()
+        let coordinator = environment.coordinator(
+            pausedReminderNotifications: notifications, inputIdleSource: idle,
+            waitForReminderPoll: wait.sleep)
+        coordinator.startDay()
+        coordinator.pause()
+        await waitFor { wait.delays.count == 1 }
+        await deliverPausedReminder(
+            environment: environment, notifications: notifications, idle: idle, wait: wait)
+        let firstPauseID = try XCTUnwrap(notifications.sentPauseIDs.first)
+
+        coordinator.resume()
+        XCTAssertTrue(notifications.removedDeliveredPauseIDs.contains(firstPauseID))
+        XCTAssertEqual(coordinator.status.stage, .focus)
+
+        let delaysBeforeSecondPause = wait.delays.count
+        coordinator.pause()
+        await waitFor { wait.delays.count == delaysBeforeSecondPause + 1 }
+        environment.time.advance(seconds: 61)
+        idle.seconds = 61
+        environment.integration.emit(.activity)
+        environment.time.advance(seconds: 1)
+        idle.seconds = 0
+        environment.integration.emit(.activity)
+        coordinator.stopSession()
+        environment.time.advance(seconds: 120)
+        idle.seconds = 1
+        environment.integration.emit(.activity)
+        for _ in 0..<10 { await Task.yield() }
+        XCTAssertEqual(notifications.sentPauseIDs.count, 1)
+        XCTAssertFalse(notifications.removedPendingPauseIDs.isEmpty)
+    }
+
+    func testDisablingReminderCancelsPendingAndEnablingRestartsCountdown() async throws {
+        let environment = makeEnvironment()
+        let notifications = FakePausedTimerNotifications()
+        let idle = FakeInputIdle()
+        let wait = FakeReminderPollWait()
+        let coordinator = environment.coordinator(
+            pausedReminderNotifications: notifications, inputIdleSource: idle,
+            waitForReminderPoll: wait.sleep)
+        coordinator.startDay()
+        coordinator.pause()
+        await waitFor { wait.delays.count == 1 }
+
+        environment.time.advance(seconds: 61)
+        idle.seconds = 61
+        environment.integration.emit(.activity)
+        environment.time.advance(seconds: 1)
+        idle.seconds = 0
+        environment.integration.emit(.activity)
+        environment.time.advance(seconds: 30)
+        idle.seconds = 1
+        environment.integration.emit(.activity)
+        XCTAssertTrue(notifications.sentPauseIDs.isEmpty)
+
+        var alerts = coordinator.alertSettings
+        alerts.pausedTimerReminderEnabled = false
+        try coordinator.saveSettings(
+            coordinator.programSettings, rules: coordinator.dailyProgramRules, alerts: alerts)
+        XCTAssertFalse(coordinator.alertSettings.pausedTimerReminderEnabled)
+        XCTAssertEqual(notifications.removedPendingPauseIDs.count, 1)
+
+        environment.time.advance(seconds: 100)
+        idle.seconds = 1
+        environment.integration.emit(.activity)
+        for _ in 0..<10 { await Task.yield() }
+        XCTAssertTrue(notifications.sentPauseIDs.isEmpty)
+
+        alerts.pausedTimerReminderEnabled = true
+        try coordinator.saveSettings(
+            coordinator.programSettings, rules: coordinator.dailyProgramRules, alerts: alerts)
+        environment.time.advance(seconds: 59)
+        idle.seconds = 1
+        environment.integration.emit(.activity)
+        XCTAssertTrue(notifications.sentPauseIDs.isEmpty)
+
+        environment.time.advance(seconds: 61)
+        idle.seconds = 61
+        environment.integration.emit(.activity)
+        environment.time.advance(seconds: 1)
+        idle.seconds = 0
+        environment.integration.emit(.activity)
+        environment.time.advance(seconds: 60)
+        idle.seconds = 1
+        environment.integration.emit(.activity)
+        await waitFor { notifications.sentPauseIDs.count == 1 }
+    }
+
+    func testChangingReminderThresholdsDuringPauseRestartsCountdownAndDoesNotRepeat() async throws {
+        let environment = makeEnvironment()
+        let notifications = FakePausedTimerNotifications()
+        let idle = FakeInputIdle()
+        let wait = FakeReminderPollWait()
+        let coordinator = environment.coordinator(
+            pausedReminderNotifications: notifications, inputIdleSource: idle,
+            waitForReminderPoll: wait.sleep)
+        coordinator.startDay()
+        coordinator.pause()
+        await waitFor { wait.delays.count == 1 }
+
+        environment.time.advance(seconds: 61)
+        idle.seconds = 61
+        environment.integration.emit(.activity)
+        environment.time.advance(seconds: 1)
+        idle.seconds = 0
+        environment.integration.emit(.activity)
+        environment.time.advance(seconds: 30)
+        idle.seconds = 1
+        environment.integration.emit(.activity)
+        XCTAssertTrue(notifications.sentPauseIDs.isEmpty)
+
+        var alerts = coordinator.alertSettings
+        alerts.pausedTimerReminderAfterReturnMinutes = 2
+        try coordinator.saveSettings(
+            coordinator.programSettings, rules: coordinator.dailyProgramRules, alerts: alerts)
+
+        environment.time.advance(seconds: 60)
+        idle.seconds = 1
+        environment.integration.emit(.activity)
+        for _ in 0..<10 { await Task.yield() }
+        XCTAssertTrue(notifications.sentPauseIDs.isEmpty)
+
+        environment.time.advance(seconds: 60)
+        idle.seconds = 1
+        environment.integration.emit(.activity)
+        await waitFor { notifications.sentPauseIDs.count == 1 }
+
+        alerts.pausedTimerReminderIdleMinutes = 3
+        alerts.pausedTimerReminderAfterReturnMinutes = 3
+        try coordinator.saveSettings(
+            coordinator.programSettings, rules: coordinator.dailyProgramRules, alerts: alerts)
+        environment.time.advance(seconds: 600)
+        idle.seconds = 1
+        environment.integration.emit(.activity)
+        for _ in 0..<10 { await Task.yield() }
+        XCTAssertEqual(notifications.sentPauseIDs.count, 1)
+    }
+
+    func testSavedSignalsPreserveReminderPreferences() throws {
+        let environment = makeEnvironment()
+        let initial = AlertSettings(
+            morningNotificationsEnabled: false, pausedTimerReminderEnabled: false,
+            pausedTimerReminderIdleMinutes: 3, pausedTimerReminderAfterReturnMinutes: 5)
+        try environment.settings.saveAlertSettings(initial)
+        let coordinator = environment.coordinator()
+        try coordinator.saveMorningNotificationPreference(true)
+        XCTAssertEqual(
+            coordinator.alertSettings,
+            AlertSettingsSnapshot(
+                morningNotificationsEnabled: true, pausedTimerReminderEnabled: false,
+                pausedTimerReminderIdleMinutes: 3, pausedTimerReminderAfterReturnMinutes: 5))
+
+        try coordinator.saveSettings(
+            coordinator.programSettings, rules: coordinator.dailyProgramRules, morningNotifications: false)
+        XCTAssertEqual(
+            environment.settings.loadAlertSettings(),
+            AlertSettings(
+                morningNotificationsEnabled: false, pausedTimerReminderEnabled: false,
+                pausedTimerReminderIdleMinutes: 3, pausedTimerReminderAfterReturnMinutes: 5))
+
+        var all = coordinator.alertSettings
+        all.morningNotificationsEnabled = true
+        all.pausedTimerReminderEnabled = true
+        all.pausedTimerReminderIdleMinutes = 2
+        all.pausedTimerReminderAfterReturnMinutes = 4
+        try coordinator.saveSettings(
+            coordinator.programSettings, rules: coordinator.dailyProgramRules, alerts: all)
+        XCTAssertEqual(
+            environment.settings.loadAlertSettings(),
+            AlertSettings(
+                morningNotificationsEnabled: true, pausedTimerReminderEnabled: true,
+                pausedTimerReminderIdleMinutes: 2, pausedTimerReminderAfterReturnMinutes: 4))
+    }
+
+    func testEnablingReminderRequestsNotificationPermission() async throws {
+        let environment = makeEnvironment()
+        let notifications = FakePausedTimerNotifications()
+        notifications.permission = .undetermined
+        try environment.settings.saveAlertSettings(
+            AlertSettings(morningNotificationsEnabled: false, pausedTimerReminderEnabled: false))
+        let coordinator = environment.coordinator(pausedReminderNotifications: notifications)
+        var alerts = coordinator.alertSettings
+        alerts.pausedTimerReminderEnabled = true
+        try coordinator.saveSettings(
+            coordinator.programSettings, rules: coordinator.dailyProgramRules, alerts: alerts)
+        await waitFor { notifications.permissionRequests == 1 }
+        XCTAssertEqual(notifications.permissionRequests, 1)
+    }
+
+    func testDeniedNotificationsSuppressPausedReminder() async throws {
+        let environment = makeEnvironment()
+        let notifications = FakePausedTimerNotifications()
+        notifications.permission = .denied
+        let idle = FakeInputIdle()
+        let wait = FakeReminderPollWait()
+        let coordinator = environment.coordinator(
+            pausedReminderNotifications: notifications, inputIdleSource: idle,
+            waitForReminderPoll: wait.sleep)
+        coordinator.startDay()
+        coordinator.pause()
+        await waitFor { wait.delays.count == 1 }
+        environment.time.advance(seconds: 61)
+        idle.seconds = 61
+        environment.integration.emit(.activity)
+        environment.time.advance(seconds: 1)
+        idle.seconds = 0
+        environment.integration.emit(.activity)
+        environment.time.advance(seconds: 60)
+        idle.seconds = 1
+        environment.integration.emit(.activity)
+        await waitFor { notifications.permissionReads >= 1 }
+        for _ in 0..<20 { await Task.yield() }
+        XCTAssertTrue(notifications.sentPauseIDs.isEmpty)
+    }
+
     private func waitFor(_ predicate: () -> Bool) async {
         for _ in 0..<1000 {
             if predicate() { return }
@@ -657,6 +1077,11 @@ private struct Environment {
         waitForMorning: @escaping @MainActor (TimeInterval) async throws -> Void = { delay in
             try await Task.sleep(for: .seconds(delay))
         },
+        pausedReminderNotifications: (any PausedTimerNotifying)? = nil,
+        inputIdleSource: any SystemInputIdleProviding = MacSystemInputIdleSource(),
+        waitForReminderPoll: @escaping @MainActor (TimeInterval) async throws -> Void = { delay in
+            try await Task.sleep(for: .seconds(delay))
+        },
         playIntervalSound: @escaping () -> Void = {},
         signalHandler: @escaping (SessionSignal) -> Void = { _ in }
     ) -> SessionCoordinator {
@@ -667,6 +1092,9 @@ private struct Environment {
             calendarProvider: { calendar },
             morningNotifications: morningNotifications,
             waitForMorning: waitForMorning,
+            pausedReminderNotifications: pausedReminderNotifications,
+            inputIdleSource: inputIdleSource,
+            waitForReminderPoll: waitForReminderPoll,
             playIntervalSound: playIntervalSound,
             signalHandler: signalHandler
         )
@@ -727,6 +1155,64 @@ private final class FakeMacIntegration: MacIntegrating {
 
     func emit(_ event: MacSystemEvent) {
         eventHandler?(event)
+    }
+}
+
+@MainActor
+private final class FakeInputIdle: SystemInputIdleProviding {
+    var seconds: TimeInterval = 0
+
+    func secondsSinceLastInput() -> TimeInterval {
+        seconds
+    }
+}
+
+@MainActor
+private final class FakeReminderPollWait {
+    private(set) var delays: [TimeInterval] = []
+    private var continuations: [CheckedContinuation<Void, Never>] = []
+
+    func sleep(_ delay: TimeInterval) async {
+        delays.append(delay)
+        await withCheckedContinuation { continuations.append($0) }
+    }
+
+    func fireNext() {
+        guard !continuations.isEmpty else { return }
+        continuations.removeLast().resume()
+    }
+}
+
+@MainActor
+private final class FakePausedTimerNotifications: PausedTimerNotifying {
+    var onResumePausedTimer: ((String) -> Void)?
+    var permission: MorningAuthorization = .allowed
+    private(set) var permissionReads = 0
+    private(set) var permissionRequests = 0
+    private(set) var sentPauseIDs: [String] = []
+    private(set) var removedDeliveredPauseIDs: [String] = []
+    private(set) var removedPendingPauseIDs: [String] = []
+
+    func authorization() async -> MorningAuthorization {
+        permissionReads += 1
+        return permission
+    }
+
+    func requestAuthorization() async throws {
+        permissionRequests += 1
+        permission = .denied
+    }
+
+    func sendPausedReminder(pauseID: String) async throws {
+        sentPauseIDs.append(pauseID)
+    }
+
+    func removeDeliveredPausedReminder(pauseID: String) {
+        removedDeliveredPauseIDs.append(pauseID)
+    }
+
+    func removePendingPausedReminder(pauseID: String) {
+        removedPendingPauseIDs.append(pauseID)
     }
 }
 

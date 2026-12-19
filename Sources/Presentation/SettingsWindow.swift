@@ -56,6 +56,14 @@ final class SettingsWindow: NSWindow, NSWindowDelegate, NSToolbarDelegate {
     }
 
     func selectPanel(_ item: NSToolbarItem, event: NSEvent?) {
+        if item.itemIdentifier == signalsPanel, let event,
+            event.type == .leftMouseDown || event.type == .leftMouseUp,
+            event.modifierFlags.intersection([.shift, .command, .control, .option]) == .command
+        {
+            selectPanel(identifier: signalsPanel)
+            selection.showsReminderThresholds.toggle()
+            return
+        }
         if item.itemIdentifier == programPanel, let event,
             event.type == .leftMouseDown || event.type == .leftMouseUp,
             event.modifierFlags.intersection([.shift, .command, .control, .option]) == .option,
@@ -163,4 +171,5 @@ final class SettingsPanelSelection: ObservableObject {
     }
 
     @Published var panel: Panel = .schedule
+    @Published var showsReminderThresholds = false
 }

@@ -16,19 +16,27 @@ public protocol MorningNotifying: AnyObject {
 }
 
 @MainActor
-public final class MorningNotifications: NSObject, MorningNotifying, UNUserNotificationCenterDelegate {
+public final class MorningNotifications: NSObject, MorningNotifying, PausedTimerNotifying,
+    UNUserNotificationCenterDelegate
+{
     nonisolated private static let action = "start-workday"
     private static let category = "morning-workday"
+    nonisolated private static let resumeAction = "resume-paused-timer"
+    private static let pausedCategory = "paused-timer"
+    nonisolated private static let pauseIDKey = "pauseID"
     private let center: UNUserNotificationCenter
     public var onStart: ((Date) -> Void)?
+    public var onResumePausedTimer: ((String) -> Void)?
 
     public override init() {
         center = .current()
         super.init()
         center.delegate = self
-        let action = UNNotificationAction(identifier: Self.action, title: "Начать день")
+        let start = UNNotificationAction(identifier: Self.action, title: "Начать день")
+        let resume = UNNotificationAction(identifier: Self.resumeAction, title: "Продолжить работу")
         center.setNotificationCategories([
-            UNNotificationCategory(identifier: Self.category, actions: [action], intentIdentifiers: [])
+            UNNotificationCategory(identifier: Self.category, actions: [start], intentIdentifiers: []),
+            UNNotificationCategory(identifier: Self.pausedCategory, actions: [resume], intentIdentifiers: []),
         ])
     }
 
@@ -53,6 +61,28 @@ public final class MorningNotifications: NSObject, MorningNotifying, UNUserNotif
         try await center.add(UNNotificationRequest(identifier: Self.category, content: content, trigger: nil))
     }
 
+    public func sendPausedReminder(pauseID: String) async throws {
+        let content = UNMutableNotificationContent()
+        content.title = "Workday Rhythm"
+        content.body = "Таймер на паузе. Продолжить работу?"
+        content.categoryIdentifier = Self.pausedCategory
+        content.userInfo = [Self.pauseIDKey: pauseID]
+        try await center.add(
+            UNNotificationRequest(identifier: Self.reminderIdentifier(pauseID), content: content, trigger: nil))
+    }
+
+    public func removeDeliveredPausedReminder(pauseID: String) {
+        center.removeDeliveredNotifications(withIdentifiers: [Self.reminderIdentifier(pauseID)])
+    }
+
+    public func removePendingPausedReminder(pauseID: String) {
+        center.removePendingNotificationRequests(withIdentifiers: [Self.reminderIdentifier(pauseID)])
+    }
+
+    private static func reminderIdentifier(_ pauseID: String) -> String {
+        "paused-timer-\(pauseID)"
+    }
+
     public nonisolated func userNotificationCenter(
         _ center: UNUserNotificationCenter,
         willPresent notification: UNNotification
@@ -64,9 +94,14 @@ public final class MorningNotifications: NSObject, MorningNotifying, UNUserNotif
         _ center: UNUserNotificationCenter,
         didReceive response: UNNotificationResponse
     ) async {
-        guard response.actionIdentifier == Self.action,
-            let time = response.notification.request.content.userInfo["day"] as? Double
-        else { return }
-        await MainActor.run { onStart?(Date(timeIntervalSinceReferenceDate: time)) }
+        if response.actionIdentifier == Self.action {
+            guard let time = response.notification.request.content.userInfo["day"] as? Double else { return }
+            await MainActor.run { onStart?(Date(timeIntervalSinceReferenceDate: time)) }
+        } else if response.actionIdentifier == Self.resumeAction {
+            guard let pauseID = response.notification.request.content.userInfo[Self.pauseIDKey] as? String else {
+                return
+            }
+            await MainActor.run { onResumePausedTimer?(pauseID) }
+        }
     }
 }
