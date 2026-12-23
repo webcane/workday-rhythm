@@ -18,8 +18,6 @@ struct PausedTimerReminderDraft: Equatable {
         self.afterReturnMinutes = afterReturnMinutes
     }
 
-    static let errorMessage = "От 1 до 10 минут."
-
     var idleValue: Int? { Self.parse(idleMinutes) }
     var afterReturnValue: Int? { Self.parse(afterReturnMinutes) }
     var hasErrors: Bool { idleValue == nil || afterReturnValue == nil }

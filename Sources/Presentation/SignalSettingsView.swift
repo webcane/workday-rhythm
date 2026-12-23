@@ -56,30 +56,21 @@ struct SignalSettingsView: View {
 
     private func reminderThresholdsFields(_ thresholds: Binding<PausedTimerReminderDraft>) -> some View {
         HStack(alignment: .top, spacing: DesignTokens.Space.section) {
-            minuteField(
-                title: "Без ввода, мин", text: thresholds.idleMinutes,
-                error: thresholds.wrappedValue.idleValue == nil ? PausedTimerReminderDraft.errorMessage : nil)
-            minuteField(
-                title: "После возвращения, мин", text: thresholds.afterReturnMinutes,
-                error: thresholds.wrappedValue.afterReturnValue == nil
-                    ? PausedTimerReminderDraft.errorMessage : nil)
+            minuteField(title: "Без ввода, мин", text: thresholds.idleMinutes)
+            minuteField(title: "После возвращения, мин", text: thresholds.afterReturnMinutes)
         }
     }
 
-    private func minuteField(title: String, text: Binding<String>, error: String?) -> some View {
+    private func minuteField(title: String, text: Binding<String>) -> some View {
         VStack(alignment: .leading, spacing: DesignTokens.Space.tiny) {
             Text(title)
                 .font(DesignTokens.Typography.caption)
-            TextField("", text: text)
-                .textFieldStyle(.roundedBorder)
-                .frame(width: 72)
-                .accessibilityLabel(title)
-            Text(error ?? " ")
-                .font(DesignTokens.Typography.caption)
-                .foregroundStyle(DesignTokens.Palette.danger)
-                .lineLimit(1, reservesSpace: true)
-                .opacity(error == nil ? 0 : 1)
-                .accessibilityHidden(error == nil)
+            SelectionComboBox(
+                label: title, options: Self.minuteOptions, text: text, parse: { Int($0) }, isEditable: false
+            )
+            .frame(width: 72)
         }
     }
+
+    private static let minuteOptions = AlertSettingsSnapshot.pausedTimerReminderMinuteBounds.map(String.init)
 }
