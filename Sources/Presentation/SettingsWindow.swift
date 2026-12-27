@@ -90,6 +90,15 @@ final class SettingsWindow: NSWindow, NSWindowDelegate, NSToolbarDelegate {
         toolbar?.selectedItemIdentifier = identifier
     }
 
+    private func selectAdjacentPanel(backward: Bool) {
+        guard let toolbar, let current = toolbar.selectedItemIdentifier,
+            let index = toolbar.items.firstIndex(where: { $0.itemIdentifier == current })
+        else { return }
+        let offset = backward ? toolbar.items.count - 1 : 1
+        let next = toolbar.items[(index + offset) % toolbar.items.count]
+        selectPanel(identifier: next.itemIdentifier)
+    }
+
     private var minimumFrameSize: NSSize?
     private var maximumFrameHeight: CGFloat?
 
@@ -123,12 +132,18 @@ final class SettingsWindow: NSWindow, NSWindowDelegate, NSToolbarDelegate {
     }
 
     override func sendEvent(_ event: NSEvent) {
-        if event.type == .keyDown, event.keyCode == 48,
-            event.modifierFlags.intersection([.shift, .command, .control, .option]) == .shift,
-            attachedSheet == nil
-        {
-            selectPreviousKeyView(nil)
-            return
+        if event.type == .keyDown, event.keyCode == 48, attachedSheet == nil {
+            let modifiers = event.modifierFlags.intersection([.shift, .command, .control, .option])
+            switch modifiers {
+            case .control, [.control, .shift]:
+                selectAdjacentPanel(backward: modifiers.contains(.shift))
+                return
+            case .shift:
+                selectPreviousKeyView(nil)
+                return
+            default:
+                break
+            }
         }
         super.sendEvent(event)
     }

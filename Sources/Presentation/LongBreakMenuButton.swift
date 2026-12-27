@@ -2,9 +2,10 @@ import AppKit
 import SessionCoordinator
 import SwiftUI
 
-/// Кнопка «Начало перерыва»: фокус по Tab, открытие вариантов по Space или Return.
+/// Кнопка начала отдыха: фокус по Tab, открытие вариантов по Space или Return.
 struct LongBreakMenuButton: View {
     let title: String
+    let accessibilityName: String
     let options: [LongBreakOptionsSnapshot.Option]
     let select: (Int) -> Void
     var onFocusChange: (Bool) -> Void = { _ in }
@@ -33,7 +34,7 @@ struct LongBreakMenuButton: View {
         .focusable()
         .focused($isFocused)
         .keyboardShortcut(isFocused ? KeyboardShortcut(.return, modifiers: []) : nil)
-        .accessibilityLabel("Начало перерыва")
+        .accessibilityLabel(accessibilityName)
         .accessibilityValue(title)
         .help("Номинальное время от начала дня, без фактических пауз и ожиданий подтверждения.")
         .background(MenuAnchor(box: anchor))
@@ -42,7 +43,7 @@ struct LongBreakMenuButton: View {
 
     private func presentMenu() {
         guard let view = anchor.view else { return }
-        LongBreakMenu(options: options, select: select)
+        LongBreakMenu(title: accessibilityName, options: options, select: select)
             .popUp(positioning: nil, at: NSPoint(x: 0, y: 0), in: view)
     }
 }

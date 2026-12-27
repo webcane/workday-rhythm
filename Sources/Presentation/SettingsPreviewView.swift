@@ -100,10 +100,10 @@ struct SettingsPreviewView: View {
                 logChange("Фокусирование", value: "\(value) мин")
             }
             .onChange(of: draft.restMinutes) { value in
-                logChange("Отдых", value: "\(value) мин")
+                logChange("Перерыв", value: "\(value) мин")
             }
             .onChange(of: draft.longBreakMinutes) { value in
-                logChange("Длинный перерыв", value: "\(value) мин")
+                logChange("Отдых", value: "\(value) мин")
             }
             .onChange(of: draft.longBreakAfter) { value in
                 let description = value.map { "после фокусирования №\($0)" } ?? "не выбран"
@@ -159,8 +159,11 @@ struct SettingsPreviewView: View {
     }
 
     private var scheduleError: String? {
-        if draft.requiresBreakPosition || draft.requiresSecondBreakPosition {
-            return "Выберите допустимое начало перерыва или удалите перерыв."
+        if draft.requiresBreakPosition {
+            return "Выберите допустимое начало отдыха или удалите отдых."
+        }
+        if draft.requiresSecondBreakPosition {
+            return "Выберите допустимое начало второго отдыха или удалите второй отдых."
         }
         return coordinator.scheduleError(for: draft.settings, rules: ranges.rules)
     }

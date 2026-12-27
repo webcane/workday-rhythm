@@ -232,17 +232,17 @@ public final class SessionCoordinator {
         } catch DailyProgram.ValidationError.invalidDuration(.focus) {
             return "Выберите длительность фокусирования по шкале."
         } catch DailyProgram.ValidationError.invalidDuration(.rest) {
-            return "Выберите длительность отдыха по шкале."
+            return "Выберите длительность перерыва по шкале."
         } catch DailyProgram.ValidationError.invalidEnd {
             return "Конец дня должен быть позже его начала."
         } catch DailyProgram.ValidationError.focusDoesNotFit {
             return "Фокусирование не помещается до конца дня."
         } catch DailyProgram.ValidationError.restDoesNotFit {
-            return "Обычный отдых после фокусирования не помещается до конца дня."
+            return "Перерыв после фокусирования не помещается до конца дня."
         } catch DailyProgram.ValidationError.unavailableRestOverride(let number) {
-            return "Перерыв после фокусирования №\(number) не помещается в расписание."
+            return "Отдых после фокусирования №\(number) не помещается в расписание."
         } catch {
-            return "Исправьте длительность или начало перерыва."
+            return "Исправьте длительность или начало отдыха."
         }
     }
 

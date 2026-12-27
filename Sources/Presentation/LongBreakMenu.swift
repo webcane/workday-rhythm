@@ -5,8 +5,8 @@ import SessionCoordinator
 final class LongBreakMenu: NSMenu {
     private let handler = ItemHandler()
 
-    init(options: [LongBreakOptionsSnapshot.Option], select: @escaping (Int) -> Void) {
-        super.init(title: "Начало перерыва")
+    init(title: String = "Начало отдыха", options: [LongBreakOptionsSnapshot.Option], select: @escaping (Int) -> Void) {
+        super.init(title: title)
         autoenablesItems = false
         handler.onSelect = select
         for option in options {
@@ -25,7 +25,7 @@ final class LongBreakMenu: NSMenu {
 
     @available(*, unavailable)
     required init(coder: NSCoder) {
-        fatalError("Меню создаётся только из вариантов начала перерыва.")
+        fatalError("Меню создаётся только из вариантов начала отдыха.")
     }
 
     private final class ItemHandler: NSObject {

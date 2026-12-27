@@ -12,6 +12,7 @@ struct SelectionComboBox: NSViewRepresentable {
         let combo = ComboBox()
         combo.setAccessibilityLabel(label)
         combo.isEditable = isEditable
+        combo.isEnabled = context.environment.isEnabled
         combo.numberOfVisibleItems = 8
         combo.delegate = context.coordinator
         combo.changeValue = { [weak coordinator = context.coordinator] in coordinator?.move(by: $0) }
@@ -19,6 +20,7 @@ struct SelectionComboBox: NSViewRepresentable {
     }
 
     func updateNSView(_ combo: ComboBox, context: Context) {
+        combo.isEnabled = context.environment.isEnabled
         let coordinator = context.coordinator
         coordinator.text = $text
         coordinator.parse = parse

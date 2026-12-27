@@ -8,6 +8,6 @@ extension LongBreakOptionsSnapshot.Option {
     }
 
     var accessibilityDescription: String {
-        "Длинный перерыв после работы №\(afterFocusNumber), \(timeLabel)"
+        "Отдых после работы №\(afterFocusNumber), \(timeLabel)"
     }
 }

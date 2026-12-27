@@ -45,7 +45,7 @@ final class LongBreakOptionsTests: XCTestCase {
         draft.dayHours = 8
         draft.reconcileBreakSelection(with: SessionCoordinator.longBreakOptions(for: draft.optionsRequest))
         XCTAssertNil(draft.longBreakAfter)
-        XCTAssertEqual(snapshot.options[0].accessibilityDescription, "Длинный перерыв после работы №1, С 09:40")
+        XCTAssertEqual(snapshot.options[0].accessibilityDescription, "Отдых после работы №1, С 09:40")
     }
 
     func testDisabledSelectionIsRejectedUntilAnAvailableTimeIsChosen() {
@@ -102,7 +102,7 @@ final class LongBreakOptionsTests: XCTestCase {
         let emptyView = DailyProgramView(
             draft: .constant(.init()), endTime: "—", breakOptions: empty, save: {}, cancel: {})
         XCTAssertEqual(
-            emptyView.breakErrorMessage, "До конца дня не помещаются перерыв и следующий фокус.")
+            emptyView.breakErrorMessage, "До конца дня не помещаются отдых и следующее фокусирование.")
         XCTAssertFalse(emptyView.isSaveEnabled)
 
         let invalid = LongBreakOptionsSnapshot(options: [], errorMessage: "Проверьте параметры программы.")

@@ -5,6 +5,7 @@ import SwiftUI
 struct DailyProgramView: View {
     @Binding var draft: DailyProgramDraft
     @State private var isBreakMenuFocused = false
+    @State private var isSecondBreakMenuFocused = false
     let endTime: String
     let breakOptions: LongBreakOptionsSnapshot
     var secondBreakOptions: LongBreakOptionsSnapshot? = nil
@@ -55,7 +56,7 @@ struct DailyProgramView: View {
                     .accessibilityHidden(!showsSignals)
                 }
                 if let ranges {
-                    RangeSettingsView(draft: ranges, resetReminderThresholds: restoreReminderThresholds)
+                    RangeSettingsView(draft: ranges)
                         .opacity(showsRanges ? 1 : 0)
                         .disabled(!showsRanges)
                         .allowsHitTesting(showsRanges)
@@ -74,10 +75,7 @@ struct DailyProgramView: View {
         VStack(alignment: .leading, spacing: 0) {
             HStack(alignment: .firstTextBaseline, spacing: DesignTokens.Space.small) {
                 Text("Дневная программа").font(DesignTokens.Typography.windowTitle).fixedSize()
-                if let restoreSchedule {
-                    Spacer(minLength: 0)
-                    DesignButton(title: "Восстановить расписание по умолчанию", action: restoreSchedule)
-                } else {
+                if restoreSchedule == nil {
                     Text(notice ?? "Настройте ритм работы и отдыха на весь день.")
                         .font(DesignTokens.Typography.caption)
                         .lineLimit(1)
@@ -126,23 +124,23 @@ struct DailyProgramView: View {
                     "Фокусирование", scale: .focus(for: rules),
                     limit: draft.settings.planningWindow?.focusLimit, value: $draft.focusMinutes)
             }
-            SettingsSection(title: "Отдых", symbol: "cup.and.saucer") {
+            SettingsSection(title: "Перерыв", symbol: "figure.flexibility") {
                 durationRuler(
-                    "Отдых", scale: .rest(for: rules),
+                    "Перерыв", scale: .rest(for: rules),
                     limit: draft.settings.planningWindow?.restLimit, value: $draft.restMinutes)
             }
-            SettingsSection(title: "Длинные перерывы", symbol: "leaf") {
+            SettingsSection(title: "Отдых", symbol: "cup.and.saucer") {
                 VStack(alignment: .leading, spacing: DesignTokens.Space.tiny) {
-                    breakRuler("Длинный перерыв", request: draft.optionsRequest, value: $draft.longBreakMinutes)
+                    breakRuler("Длительность отдыха", request: draft.optionsRequest, value: $draft.longBreakMinutes)
                     HStack(spacing: DesignTokens.Space.small) {
-                        Text("Начало перерыва")
+                        Text("Начало отдыха")
                         LongBreakMenuButton(
-                            title: breakMenuTitle,
+                            title: breakMenuTitle, accessibilityName: "Начало отдыха",
                             options: breakOptions.options,
                             select: { selectBreak(after: $0) },
                             onFocusChange: { isBreakMenuFocused = $0 })
                         if draft.longBreakAfter != nil || draft.requiresBreakPosition {
-                            Button("Удалить перерыв") { draft.selectBreak(after: nil, in: breakOptions) }
+                            Button("Удалить отдых") { draft.selectBreak(after: nil, in: breakOptions) }
                         }
                     }
                     let message =
@@ -153,20 +151,21 @@ struct DailyProgramView: View {
                         let duration = draft.secondBreakMinutes
                     {
                         breakRuler(
-                            "Второй перерыв", request: request,
+                            "Длительность второго отдыха", request: request,
                             value: Binding(
                                 get: { draft.secondBreakMinutes ?? duration },
                                 set: { draft.secondBreakMinutes = $0 }))
                         HStack(spacing: DesignTokens.Space.small) {
-                            Text("Начало второго перерыва")
+                            Text("Начало второго отдыха")
                             LongBreakMenuButton(
                                 title: secondBreakOptions.options.first {
                                     $0.isAvailable && $0.afterFocusNumber == draft.secondBreakAfter
                                 }?.timeLabel ?? "Выберите время",
+                                accessibilityName: "Начало второго отдыха",
                                 options: secondBreakOptions.options,
                                 select: { draft.selectSecondBreak(after: $0, in: secondBreakOptions) },
-                                onFocusChange: { isBreakMenuFocused = $0 })
-                            Button("Удалить второй перерыв") {
+                                onFocusChange: { isSecondBreakMenuFocused = $0 })
+                            Button("Удалить второй отдых") {
                                 draft.selectSecondBreak(after: nil, in: secondBreakOptions)
                             }
                         }
@@ -193,6 +192,14 @@ struct DailyProgramView: View {
 
     private var actionBar: some View {
         HStack(spacing: DesignTokens.Space.small) {
+            if showsRanges, let ranges {
+                DesignButton(title: "Восстановить диапазоны по умолчанию") {
+                    ranges.wrappedValue = RangeSettingsDraft(rules: SessionCoordinator.defaultDailyProgramRules)
+                    restoreReminderThresholds?()
+                }
+            } else if !showsSignals, let restoreSchedule {
+                DesignButton(title: "Восстановить расписание по умолчанию", action: restoreSchedule)
+            }
             reservedError(rangeScheduleMessage ?? saveError)
                 .frame(maxWidth: .infinity, alignment: .trailing)
             DesignButton(title: "Отменить", action: cancel)
@@ -200,11 +207,15 @@ struct DailyProgramView: View {
             DesignButton(
                 title: "Сохранить изменения", role: .primary,
                 isLoading: isSaving,
-                keyboardShortcut: isBreakMenuFocused && !showsSignals ? nil : .defaultAction, action: save
+                keyboardShortcut: isScheduleMenuFocused ? nil : .defaultAction, action: save
             )
             .disabled(!isSaveEnabled)
         }
         .padding(DesignTokens.Space.small)
+    }
+
+    private var isScheduleMenuFocused: Bool {
+        !showsSignals && !showsRanges && (isBreakMenuFocused || isSecondBreakMenuFocused)
     }
 
     private var hasInvalidValues: Bool {
@@ -233,8 +244,8 @@ struct DailyProgramView: View {
 
     var breakErrorMessage: String? {
         if let message = breakOptions.errorMessage { return message }
-        if workNumbers.isEmpty { return "До конца дня не помещаются перерыв и следующий фокус." }
-        if selectedBreakNumber == nil { return "Выберите допустимое время начала перерыва." }
+        if workNumbers.isEmpty { return "До конца дня не помещаются отдых и следующее фокусирование." }
+        if selectedBreakNumber == nil { return "Выберите допустимое время начала отдыха." }
         return nil
     }
 

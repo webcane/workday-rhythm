@@ -50,6 +50,32 @@ final class SettingsWindowTests: XCTestCase {
     }
 
     @MainActor
+    func testKeyboardSwitchesOnlyVisibleTabs() throws {
+        _ = NSApplication.shared
+        let window = makeSettingsWindow()
+
+        func pressTab(_ modifiers: NSEvent.ModifierFlags) throws {
+            let event = try XCTUnwrap(
+                NSEvent.keyEvent(
+                    with: .keyDown, location: .zero, modifierFlags: modifiers,
+                    timestamp: 0, windowNumber: window.windowNumber, context: nil,
+                    characters: "\t", charactersIgnoringModifiers: "\t", isARepeat: false, keyCode: 48))
+            window.sendEvent(event)
+        }
+
+        try pressTab(.control)
+        XCTAssertEqual(window.selection.panel, .signals)
+        try pressTab([.control, .shift])
+        XCTAssertEqual(window.selection.panel, .schedule)
+        try toggleRanges(in: window)
+        try pressTab([.control, .shift])
+        XCTAssertEqual(window.selection.panel, .signals)
+        try pressTab(.control)
+        XCTAssertEqual(window.selection.panel, .ranges)
+        XCTAssertEqual(window.toolbar?.selectedItemIdentifier, window.toolbar?.items.first?.itemIdentifier)
+    }
+
+    @MainActor
     func testOptionClickSignalsTogglesHiddenReminderThresholds() throws {
         let application = NSApplication.shared
         let window = makeSettingsWindow()

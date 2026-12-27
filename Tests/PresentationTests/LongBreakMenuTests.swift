@@ -16,7 +16,7 @@ final class LongBreakMenuTests: XCTestCase {
         XCTAssertTrue(menu.items[0].isEnabled)
         XCTAssertEqual(
             menu.items[0].accessibilityLabel(),
-            "Длинный перерыв после работы №1, С 09:40"
+            "Отдых после работы №1, С 09:40"
         )
         XCTAssertFalse(menu.autoenablesItems)
     }
